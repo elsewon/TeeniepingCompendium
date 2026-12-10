@@ -238,6 +238,10 @@ window.GLOSSARY = [
     id: "princess-summit", term: "프린세스 회담",
     text: "여러 나라의 프린세스티니핑들이 모이는 회의예요. 의장은 다이아나핑이지요.",
   },
+  {
+    id: "emotion-festival", term: "이모션 페스티벌",
+    text: "이모션 왕국에서 가장 큰 음악 축제예요. 전설의 스타 뮤즈핑과 디바핑이 주인공으로 무대에 서기로 했지만, 둘 다 자취를 감추는 바람에 로미가 무대에 설 티니핑들을 찾아 나서지요.",
+  },
   /* ── 마법 도구와 물건 ── */
   {
     id: "tiny-heartwing", term: "티니하트윙",
@@ -304,6 +308,10 @@ window.GLOSSARY = [
     crop: [0.15, 0.53, 0.3],
   },
   {
+    id: "jewelstar-phone", term: "쥬얼스타폰",
+    text: "로미가 7기에서 쓰는 스마트폰 모양의 변신 도구예요. 티니핑을 스캔해 약점을 알아내고, 티니즈가 무대에 서도록 힘을 주거나 레몬핑·체리핑·라임핑을 로열 티니핑으로 깨어나게 하기도 했지요.",
+  },
+  {
     id: "cube", term: "큐브", match: ["스타 큐브", "큐브"],
     text: "캐치된 티니핑이 들어가 지내는 작은 마법 공간이에요. 기수마다 모양이 다르고, 5기의 스타 큐브는 타고 다닐 수도 있지요.",
     img: "https://i.namu.wiki/i/m6qAaw1X1yMvwDfWrHHRuUy-63VOwTCZOqTO7YnulNJ-kMJtQ3Yfw_3TjLYLlZ731ibh9gDVZOKdDG2-R3cT4d0wvgljYReQt0qFd1fWSJxwoVbmeTlDD9SfDJLXkKpMdeq5mcjBvfqTzmH_O3nR2A.webp",
@@ -357,6 +365,10 @@ window.GLOSSARY = [
   {
     id: "prince-pings", term: "프린스티니핑",
     text: "여러 나라의 왕자인 6기 티니핑들이에요. 샤를핑·트롯핑·깨굴핑은 함께 노래하는 그룹이기도 하지요.",
+  },
+  {
+    id: "t-nyz", term: "티니즈", match: ["티니즈", "T-nyz"],
+    text: "레몬핑·체리핑·라임핑·하츄핑이 함께하는 티니핑 아이돌 그룹이에요. 리더였던 라라핑이 병원에 입원해 함께하지 못하게 되자 하츄핑이 새 멤버로 들어왔고, 새 리더는 레몬핑이 맡았지요.",
   },
   /* ── 로미의 변신 ── */
   {
@@ -513,5 +525,15 @@ window.GLOSSARY = [
     id: "p-luminous", term: "프린세스 루미너스",
     text: "로미가 다이아나핑의 힘을 빌려 변신한 영광의 프린세스예요. 「피리피리 매지컬 루미너스!」 하고 마법 주문을 외우지요.",
     img: "https://i.namu.wiki/i/5KsoTe6gVm8zpnyUB2_Nww02-w3t7t2TkSw4tt4_J1rWMXqp6agyfBmyCbYApgUTYYUGk7TRiPm2Nc-ASWhSVDhI-ZN5x9aD5ivSWeCl-zHmtwK3cZJW-yVpoy0dCj6sRInvSKKqkl6k-CDq5ivLQA.webp",
+  },
+  {
+    id: "p-vivaheart", term: "프린세스 비바하트",
+    text: "로미가 하츄핑의 힘을 빌려 변신한 사랑의 프린세스예요. 「피리피리 매지컬 비바하트!」 하고 마법 주문을 외우지요.",
+    img: "https://i.namu.wiki/i/sVStR-dFk2FclLIjMN8n33vTkQH8Qj3VNiNiVyMsJTvJn_XPSFy3xz_lipg-LS4XnUG_PS6wZ2kSkc67Vc0nkSoivMqPCvussgLR4J9bEs4O7ixodDuQ8IzZaScwUf5U1plPwLnzYI9C8y1qdbaBAQ.webp",
+  },
+  {
+    id: "p-brillante", term: "프린세스 브릴란테",
+    text: "로미가 레몬핑의 힘을 빌려 변신한 주목의 프린세스예요. 「피리피리 매지컬 브릴란테!」 하고 마법 주문을 외우지요. 안경을 쓴 프린세스는 브릴란테뿐이랍니다.",
+    img: "https://i.namu.wiki/i/Xe2N9goBM6JP0OKjORGO1izaeVFYS-KEKSuuUPyFfUI97zx8oZx4UxPYJYzKAvkvMYcNc9OJY-MnfZ_-jg1L4kJty_hSK1_8Kmbe8x6i7-Gwvvl2aEneNHyoCgMGVtue5pufe-MEu9oI78zb6ti5tw.webp",
   },
 ];

@@ -228,9 +228,12 @@ const INTRO_OVERRIDE = {
 };
 
 /* 방영 중인 7기는 소품을 아직 쓰지 않는다. 나무위키 소품 칸에 의상과 들고 다니는 것이 섞여
-   있어(티키핑·타카핑 「곰인형 탈」, 잉잉핑 「공룡 옷」, 뮤즈핑 「하프(추정)」), 개별 페이지가
-   「마법 도구는 …」으로 옮기면 틀린 말이 된다. 마법 설명을 쓸 때 소품도 함께 고른다. */
+   있어(잉잉핑 「공룡 옷」, 아서핑 「파란 장미」), 개별 페이지가 「마법 도구는 …」으로 옮기면
+   틀린 말이 된다. 마법 설명을 쓸 때 소품도 함께 보고, 맞는 것만 ITEM_READY 에 올린다.
+   (로열 셋의 「핸드 마이크 요술봉」은 마법 문장 앞에 붙고, 쏭쏭핑 「곰인형」·티키핑과 타카핑
+   「곰인형 탈」은 마법 설명에 이미 들어 있어 따로 붙지 않는다.) */
 const HOLD_ITEM = new Set(["stage"]);
+const ITEM_READY = new Set(["레몬핑", "체리핑", "라임핑", "쏭쏭핑", "티키핑", "타카핑"]);
 
 /* 하츄핑 계열 5종은 나무위키가 문서를 공유해 소품이 한 칸에 뭉쳐 온다:
  *   「손거울(1기) → 하프(2기) → 향수(3기) → 핸드벨(4기) → 글로우 퍼프(5기) → 요술봉(6기)」
@@ -256,7 +259,7 @@ function fromProfile(nameKo, seasonKey) {
   return {
     intro: (lines ? lines.join("\n") : p.intro.namu || "")
       .replace(/[\u200b\u2060\ufeff]/g, "").trim(),
-    item: HOLD_ITEM.has(seasonKey) ? "" : (ITEM_OVERRIDE[nameKo]
+    item: HOLD_ITEM.has(seasonKey) && !ITEM_READY.has(nameKo) ? "" : (ITEM_OVERRIDE[nameKo]
       || pickBySeason(p.item.namu || "", seasonKey) || p.item.blog || "").trim(),
   };
 }
