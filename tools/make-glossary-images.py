@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """낱말 풀이 그림 — tools/glossary.js 의 img 를 받아 images/glossary/<id>.webp 로 자른다.
 
-개별 페이지 '📝 낱말 풀이' 칸의 작은 그림이다(표시 56px, 레티나를 생각해 112px로 만든다).
+개별 페이지 '📝 낱말 풀이' 칸의 작은 그림이다(표시 56px, 화면이 3배로 촘촘한 휴대폰을
+생각해 168px 로 만든다). 자른 조각이 그보다 작으면 tools/enlarge.swift 로 키운다.
 원본은 나무위키 대표 그림이라 모양이 제각각이다 — 장면을 캡처한 16:9 그림, 흰 바탕의 전신,
 변신 장면 캡처. 그래서 사람이 있으면 얼굴을 찾아 그 둘레를 자른다(tools/face-box.swift,
 Apple Vision). 얼굴을 못 찾으면 눈길이 가는 곳(attention)을, 그것도 없으면 가운데를 자른다.
 그래도 어긋나면 glossary.js 의 crop 에 [왼쪽, 위, 한 변] 비율을 적는다.
 
 받은 원본은 /tmp/glossary-src 에 쌓아 두고 다시 받지 않는다(--force 로 다시 받는다).
+나무위키 그림 주소는 얼마 지나면 막힌다(403). 받지 못한 그림은 지금 있는 것을 그대로 두고,
+그 그림이 168px 보다 작으면 키우기만 한다.
 결과가 그대로인 파일은 쓰지 않는다 — iCloud 가 손댄 파일을 통째로 다시 올리기 때문이다.
 
 사용법: python3 tools/make-glossary-images.py [--force]
 """
-import io
+import importlib.util
 import json
 import os
 import subprocess
@@ -25,9 +28,14 @@ from PIL import Image
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "images", "glossary")
 CACHE = "/tmp/glossary-src"
-SIZE = 112
+SIZE = 168
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120 Safari/537.36")
+
+
+_spec = importlib.util.spec_from_file_location("thumbs", os.path.join(ROOT, "tools", "make-thumbs.py"))
+thumbs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(thumbs)
 
 
 def load_glossary():
@@ -59,7 +67,8 @@ def detect(paths):
         Image.open(p).save(q)
         pngs.append(q)
     try:
-        out = subprocess.check_output(["swift", os.path.join(ROOT, "tools", "face-box.swift"), *pngs])
+        out = subprocess.check_output(["swift", os.path.join(ROOT, "tools", "face-box.swift"), *pngs],
+                                      env=thumbs.swift_env())
     except (OSError, subprocess.CalledProcessError) as e:
         print(f"  얼굴 찾기를 건너뜀 ({e})")
         return {}
@@ -95,10 +104,16 @@ def square(im, entry, det):
 
 
 def clamp(x, y, s, W, H):
-    s = min(s, W, H)
-    x = min(max(x, 0), W - s)
-    y = min(max(y, 0), H - s)
-    return x, y, s
+    """그림 밖으로 나가지 않는, 픽셀에 맞는 정사각형으로"""
+    s = min(round(s), W, H)
+    return min(max(round(x), 0), W - s), min(max(round(y), 0), H - s), s
+
+
+def fit(im):
+    """정사각 조각을 SIZE 로 맞춘다. 줄일 때는 란초스, 키울 때는 신경망."""
+    if im.width >= SIZE:
+        return im.resize((SIZE, SIZE), Image.LANCZOS)
+    return thumbs.enlarge(im, SIZE)
 
 
 def main():
@@ -112,25 +127,25 @@ def main():
             paths[e["id"]] = download(e, force)
         except Exception as err:                       # 하나 못 받아도 나머지는 만든다
             print(f"  받기 실패 {e['id']}: {err}")
-    found = detect(list(paths.values()))
+    found = detect(list(paths.values())) if paths else {}
 
     written = 0
     keep = set()
     for e in entries:
-        if e["id"] not in paths:
-            continue
-        im = Image.open(paths[e["id"]]).convert("RGBA")
-        x, y, s = clamp(*square(im, e, found.get(paths[e["id"]])), *im.size)
-        out = im.crop((round(x), round(y), round(x + s), round(y + s))).resize((SIZE, SIZE), Image.LANCZOS)
-        buf = io.BytesIO()
-        out.save(buf, "WEBP", quality=86, method=6)
         file = os.path.join(OUT, e["id"] + ".webp")
+        if e["id"] in paths:
+            im = Image.open(paths[e["id"]]).convert("RGBA")
+            x, y, s = clamp(*square(im, e, found.get(paths[e["id"]])), *im.size)
+            im = im.crop((x, y, x + s, y + s))
+        elif os.path.exists(file):                     # 못 받았다 → 지금 있는 그림을 지킨다
+            keep.add(e["id"] + ".webp")
+            im = Image.open(file).convert("RGBA")
+            if im.width >= SIZE:
+                continue
+        else:
+            continue
         keep.add(e["id"] + ".webp")
-        old = open(file, "rb").read() if os.path.exists(file) else None
-        if old != buf.getvalue():
-            with open(file, "wb") as f:
-                f.write(buf.getvalue())
-            written += 1
+        written += thumbs.save_webp(fit(im), file, 86)
 
     stale = [f for f in os.listdir(OUT) if f.endswith(".webp") and f not in keep]
     for f in stale:

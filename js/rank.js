@@ -10,8 +10,6 @@
  * 순위가 하루에도 뒤집히고, 다 채워진 쪽이 견주어 볼 것이 많다. 이번 기간에는
  * 다음(›) 한 번으로 가고, 그때는 기간 이름 옆에 (집계중) 이 붙는다.
  */
-const RANK_API = "https://teenieping-counter.elsewon.workers.dev";
-
 const el = {
   periodTabs: document.getElementById("periodTabs"),
   prev: document.getElementById("prevBtn"),
@@ -29,7 +27,7 @@ const SORTS = [
   { key: "like", label: "좋아요" },
 ];
 
-const state = { period: "week", at: null, now: null };
+const state = { period: "week", at: null, now: {} };
 
 /* ── 기간 계산 ────────────────────────────────── */
 const day = (iso) => new Date(iso + "T00:00:00Z");
@@ -55,7 +53,7 @@ function seoulNow(period) {
 }
 
 /* 첫 화면에 열 기간 — 집계가 끝난 직전 것. 기기 시계가 어긋나 엉뚱한 기간을 물어도
-   (집계중) 표시는 응답의 now 로 가리므로 표시까지 함께 틀리지는 않는다. */
+   (집계중) 표시는 답이 오면 그 now 로 다시 가리므로 표시까지 함께 틀리지는 않는다. */
 const defaultAt = (period) => shift(period, seoulNow(period), -1);
 
 /* ISO 8601 주 번호. 그 주의 목요일이 속한 해가 그 주의 연도다 —
@@ -142,40 +140,46 @@ function fill(box, rows, sort, what) {
   readAll[sort].disabled = !box.querySelector("[data-speak]");   // 읽을 줄이 있을 때만 켠다
 }
 
+/* 고른 기간의 이름과 › 단추. 누른 그 자리에서 그린다 — 답이 온 뒤에 그리면 그동안 앞 기간의 이름이 남고,
+   › 를 빨리 두 번 누르면 아직 오지 않은 기간으로 넘어간다. */
+function renderPeriod() {
+  const now = state.now[state.period] || seoulNow(state.period);
+  // 이번 기간은 숫자가 아직 차오르는 중이라 순위가 굳지 않았다 — 기간 이름 옆에 그렇게 적는다
+  el.range.innerHTML = rangeLabel(state.period, state.at)
+    + (state.at === now ? ` <em class="rank-live">(집계중)</em>` : "");
+  el.next.disabled = state.at >= now;
+}
+
 function render(data) {
   if (!data) {
-    const oops = `<div class="empty">순위를 불러오지 못했어요 🥲</div>`;
-    SORTS.forEach(({ key }) => { el[key].innerHTML = oops; });
+    // 기다리던 자리에만 적는다 — 좋아요를 누르고 돌아와 다시 물은 것이면 보던 줄이 그대로 남아 있다
+    document.querySelectorAll(".loading").forEach((box) => { box.textContent = "순위를 불러오지 못했어요 🥲"; });
     return;
   }
-  state.at = data.at;
-  state.now = data.now;
-
-  // 아직 오지 않은 기간으로는 갈 수 없다
-  const now = data.period === "month" ? data.now.month : data.now.week;
-  // 이번 기간은 숫자가 아직 차오르는 중이라 순위가 굳지 않았다 — 기간 이름 옆에 그렇게 적는다.
-  // at 과 now 모두 서버가 준 값이라 보는 기기의 시계와 어긋나도 이 표시는 틀리지 않는다.
-  el.range.innerHTML = rangeLabel(data.period, data.at)
-    + (data.at === now ? ` <em class="rank-live">(집계중)</em>` : "");
-  el.next.disabled = data.at >= now;
-
+  state.now = data.now;           // 서버가 준 값이라 보는 기기의 시계와 어긋나도 틀리지 않는다
+  stopSpeaking();                 // 줄이 통째로 바뀐다 — 읽던 이름의 버튼이 사라지므로 읽기도 멈춘다
+  renderPeriod();
   SORTS.forEach(({ key, label }) => fill(el[key], data[key], key, label));
 }
+const showRank = latestOnly(render);
 
-async function load() {
-  stopSpeaking();                 // 줄이 통째로 바뀐다 — 읽던 이름의 버튼이 사라지므로 읽기도 멈춘다
-  const loading = `<div class="empty">불러오는 중…</div>`;
+/* 요청은 js/stats.js 의 callStats 가 보낸다 — 못 받으면 null 을 준다 */
+const askRank = () =>
+  callStats(`/rank?period=${state.period}&at=${encodeURIComponent(state.at)}&limit=10`);
+
+function load() {
+  stopSpeaking();
+  renderPeriod();
+  const loading = `<div class="empty loading">불러오는 중…</div>`;
   // 제목 옆 버튼도 끈다 — 읽을 줄이 없다. 못 불러오면 그대로 꺼져 있다(render)
   SORTS.forEach(({ key }) => { el[key].innerHTML = loading; readAll[key].disabled = true; });
-  const at = state.at ? `&at=${encodeURIComponent(state.at)}` : "";
-  try {
-    const res = await fetch(`${RANK_API}/rank?period=${state.period}${at}&limit=10`,
-      { mode: "cors", cache: "no-store", signal: timeoutSignal(STATS_TIMEOUT) });
-    render(res.ok ? await res.json() : null);
-  } catch {
-    render(null);
-  }
+  showRank(askRank());
 }
+
+/* 좋아요를 누르고 돌아오면 아직 집계 중인 기간만 새 숫자로 바꾼다. 받을 때까지는 보던 줄을 그대로 둔다. */
+onLikesChanged(() => {
+  if (state.at === state.now[state.period]) showRank(askRank());
+});
 
 /* ── 조작 ────────────────────────────────────── */
 function pickTab(tabs, btn, key) {

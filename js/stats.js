@@ -3,7 +3,7 @@
  * GitHub Pages 에는 서버가 없어 방문을 셀 수 없다. 세는 일은 Cloudflare Worker
  * (worker/counter.js) 가 맡고, 여기서는 그 주소로 요청을 보내 숫자를 받아 온다.
  *
- * 목록 · 이름 맞추기 · 개별 티니핑을 **서로 독립적으로** 센다. 목록의 방문 수는
+ * 목록 · 이름 맞히기 · 개별 티니핑을 **서로 독립적으로** 센다. 목록의 방문 수는
  * 목록에 들어온 횟수이지 사이트 전체 합계가 아니다.
  *
  * 방문은 모두 세션(탭) 단위다. 목록·퀴즈·순위는 영역마다 한 번, 개별 티니핑은
@@ -52,7 +52,7 @@ function renderStats(s) {
   if (wrap) wrap.hidden = false;
 }
 
-/* 받아 온 숫자를 다른 화면도 쓸 수 있게 알린다 (이름 맞추기의 난도별 도전수,
+/* 받아 온 숫자를 다른 화면도 쓸 수 있게 알린다 (이름 맞히기의 난도별 도전수,
    개별 티니핑의 좋아요 수). 요청을 두 번 보내지 않으려고 이벤트로 넘긴다.
 
    신호는 받는 쪽이 붙기 전에 지나갈 수 있다. 이 파일이 먼저 내려와 요청을 보내고
@@ -85,6 +85,22 @@ async function callStats(path, options) {
     return null;   // 통계는 부가 기능이라 실패해도 사이트는 그대로 동작한다
   }
 }
+
+/* 여러 번 물었으면 마지막에 물은 것의 답만 그린다. 먼저 물은 답이 늦게 와서 새 화면을 덮거나, 늦게 실패해서
+   잘 나온 화면을 지우지 않게 한다. 다시 물을 수 있는 화면은 모두 이것으로 그린다. */
+function latestOnly(draw) {
+  let latest = null;
+  return async (answer) => {
+    latest = answer;
+    const data = await answer;
+    if (answer === latest) draw(data);
+  };
+}
+
+const showStats = latestOnly((stats) => {
+  renderStats(stats);
+  publish(stats);
+});
 
 /* 세션(탭) 안에서 이미 셌는지. 개별 티니핑은 마리마다 따로 표시를 남긴다. */
 function alreadyVisited() {
@@ -134,23 +150,18 @@ async function countReferral() {
   await callStats("/hit?type=ref&host=" + encodeURIComponent(host), { method: "POST" });
 }
 
-async function countVisit() {
+function countVisit() {
   if (!SCOPE) return;            // 통계 페이지는 세지도 보여 주지도 않는다
-  const stats = alreadyVisited()
-    ? await callStats("/stats" + (PAGE_PARAM ? "?" + PAGE_PARAM.slice(1) : ""))
-    : await callStats(`/hit?type=visit&scope=${SCOPE}${PAGE_PARAM}`, { method: "POST" });
-  renderStats(stats);
-  publish(stats);
+  showStats(alreadyVisited()
+    ? callStats("/stats" + (PAGE_PARAM ? "?" + PAGE_PARAM.slice(1) : ""))
+    : callStats(`/hit?type=visit&scope=${SCOPE}${PAGE_PARAM}`, { method: "POST" }));
 }
 
 /* 퀴즈에서 정답이 공개될 때마다 js/quiz.js 가 이 신호를 보낸다 (난도별 도전수) */
-document.addEventListener("ping:quiz", async (e) => {
+document.addEventListener("ping:quiz", (e) => {
   const mode = e.detail && e.detail.mode;
   if (!mode) return;
-  const s = await callStats("/hit?type=mode&mode=" + encodeURIComponent(mode),
-                            { method: "POST" });
-  renderStats(s);
-  publish(s);
+  showStats(callStats("/hit?type=mode&mode=" + encodeURIComponent(mode), { method: "POST" }));
 });
 
 countVisit();

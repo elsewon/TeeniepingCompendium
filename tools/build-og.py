@@ -1,20 +1,25 @@
 # -*- coding: utf-8 -*-
 """메신저 미리보기(og:image)용 카드 이미지를 만든다.
 
-    python3 tools/build-og.py
+    python3 tools/build-og.py              전부
+    python3 tools/build-og.py <id>...      이 티니핑들의 카드만
+    python3 tools/build-og.py --covers     표지 석 장만 (목록·이름 맞히기·인기 차트)
 
-images/<id>.png (배경이 비어 있는 컷아웃) 을 그대로 og:image 로 쓰면
+images/<id>.webp (배경이 비어 있는 컷아웃) 을 그대로 og:image 로 쓰면
 카카오톡 등에서 투명 부분이 검게 나올 수 있다. 그래서 사이트와 같은 분홍 배경에
 목록 페이지의 카드를 그대로 크게 그린 1200x630 이미지를 images/og/ 에 만든다.
 
 카드 모양·색·태그 배색은 css/styles.css 의 .card / .tag 규칙을 옮긴 것이다.
 목록 디자인을 바꾸면 여기도 같이 맞춰야 한다.
 
-캐릭터 카드 157장 + 메인(site) + 퀴즈(quiz) 카드를 만든다.
+캐릭터마다 한 장에 메인(site)·퀴즈(quiz)·인기 차트(rank) 표지를 더한다. 내용이 그대로인 파일은
+다시 쓰지 않는다(아이클라우드가 통째로 다시 올리지 않게).
 """
+import io
 import json
 import os
 import subprocess
+import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,6 +61,17 @@ def load_data():
     js = "global.window={};require('./data/teeniepings.js');" \
          "process.stdout.write(JSON.stringify(window.TEENIEPINGS));"
     return json.loads(subprocess.check_output(["node", "-e", js], cwd=ROOT))
+
+
+def save_jpeg(img, out_path):
+    """색을 줄이지 않는 4:4:4 로 담는다. 기본값(4:2:0)은 색을 절반 크기로 줄여, 분홍 바탕에
+       붉은 윤곽과 글자가 번져 보인다."""
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "JPEG", quality=88, subsampling=0, optimize=True, progressive=True)
+    old = open(out_path, "rb").read() if os.path.exists(out_path) else None
+    if old != buf.getvalue():
+        with open(out_path, "wb") as f:
+            f.write(buf.getvalue())
 
 
 def _radial(img, color, cx, cy, rx, ry, stop):
@@ -134,12 +150,12 @@ def draw_tags(img, x, y, items, size):
     return height
 
 
-def paste_thumb(img, png_path, box):
-    """컷아웃 PNG 를 내용에 맞게 잘라 정사각 썸네일 칸에 넣는다.
+def paste_thumb(img, path, box):
+    """컷아웃 그림을 내용에 맞게 잘라 정사각 썸네일 칸에 넣는다.
        .card .thumb img { object-fit: contain } 과 같은 동작."""
-    if not os.path.exists(png_path):
+    if not os.path.exists(path):
         return
-    ch = Image.open(png_path).convert("RGBA")
+    ch = Image.open(path).convert("RGBA")
     bbox = ch.getchannel("A").getbbox()      # 투명 여백 제거
     if bbox:
         ch = ch.crop(bbox)
@@ -151,7 +167,7 @@ def paste_thumb(img, png_path, box):
     img.paste(ch, (l + (bw - ch.width) // 2, t + (bh - ch.height) // 2), ch)
 
 
-def build_card(png_path, name, tags, out_path):
+def build_card(path, name, tags, out_path):
     """개별 티니핑 og 이미지 — 분홍 배경 위에 왼쪽 캐릭터, 오른쪽 이름과 태그.
 
     세로 카드(썸네일 위 / 이름 아래)로도 만들어 봤지만, 1.91:1 인 og 규격에서는
@@ -161,7 +177,7 @@ def build_card(png_path, name, tags, out_path):
 
     # 왼쪽: 정사각 캐릭터 칸
     top = (H - THUMB) // 2
-    paste_thumb(img, png_path, (SIDE_PAD, top, SIDE_PAD + THUMB, top + THUMB))
+    paste_thumb(img, path, (SIDE_PAD, top, SIDE_PAD + THUMB, top + THUMB))
 
     # 오른쪽: 이름 + 태그 (아래 정렬 — 태그 밑선을 캐릭터 칸 밑선에 맞춘다)
     x = SIDE_PAD + THUMB + GUTTER
@@ -185,7 +201,7 @@ def build_card(png_path, name, tags, out_path):
     ImageDraw.Draw(img).text((x, y - nb[1]), name, font=f_name, fill=INK)
     draw_tags(img, x, y + name_h + NAME_TAG_GAP, tags, tag_size)
 
-    img.convert("RGB").save(out_path, "JPEG", quality=88, optimize=True, progressive=True)
+    save_jpeg(img, out_path)
 
 
 # ── 목록 페이지용 표지 ──────────────────────────────────
@@ -227,7 +243,7 @@ STAR_YELLOW = (255, 232, 120)
 
 def paste_sprite(img, pid, cx, baseline, height):
     """캐릭터를 키(height)에 맞춰 세운다. 투명 여백은 잘라내고 발끝을 baseline 에 맞춘다."""
-    path = os.path.join(ROOT, "images", pid + ".png")
+    path = os.path.join(ROOT, "images", pid + ".webp")
     if not os.path.exists(path):
         return
     sp = Image.open(path).convert("RGBA")
@@ -272,32 +288,43 @@ def draw_cover_title(img, title, y):
 
 def build_cover(out_path, title=COVER_TITLE):
     """표지 og 이미지 — 로열 티니핑이 모여 있는 가로 구도. 제목만 바꿔 재사용한다
-       (목록 페이지 = "티니핑 도감", 이름 맞추기 = "이름 맞추기")."""
+       (목록 페이지 = "티니핑 도감", 이름 맞히기 = "이름 맞히기")."""
     img = background().convert("RGBA")
     for tier in COVER_TIERS:
         for pid, cx, base, h in tier:
             paste_sprite(img, pid, cx, base, h)
     draw_cover_title(img, title, COVER_TITLE_Y)
-    img.convert("RGB").save(out_path, "JPEG", quality=88, optimize=True, progressive=True)
+    save_jpeg(img, out_path)
 
 
-def main():
+def build_cards(ids=None):
+    """개별 카드. ids 를 주면 그 티니핑들만 만든다."""
     os.makedirs(OUT_DIR, exist_ok=True)
-    data = load_data()
-
+    data = [t for t in load_data() if not ids or t["id"] in ids]
     for t in data:
         tags = [(t["season"], "season"), (t["grade"], t["grade"])]
         if t.get("gender"):
             tags.append((t["gender"], t["gender"]))
-        build_card(os.path.join(ROOT, "images", t["id"] + ".png"),
+        build_card(os.path.join(ROOT, "images", t["id"] + ".webp"),
                    t["nameKo"], tags, os.path.join(OUT_DIR, t["id"] + ".jpg"))
+    return len(data)
 
-    # 목록·퀴즈·순위는 같은 표지를 쓰고 제목만 다르게 한다
+
+def build_covers():
+    """목록·퀴즈·순위는 같은 표지를 쓰고 제목만 다르게 한다."""
     build_cover(os.path.join(OUT_DIR, "site.jpg"))
-    build_cover(os.path.join(OUT_DIR, "quiz.jpg"), "이름 맞추기")
+    build_cover(os.path.join(OUT_DIR, "quiz.jpg"), "이름 맞히기")
     build_cover(os.path.join(OUT_DIR, "rank.jpg"), "인기 차트")
+    return 3
 
-    print("카드 %d장 생성 → images/og/" % (len(data) + 3))
+
+def main():
+    ids = [a for a in sys.argv[1:] if not a.startswith("--")]
+    covers = "--covers" in sys.argv
+    n = 0 if covers and not ids else build_cards(ids)
+    if covers or not ids:
+        n += build_covers()
+    print("카드 %d장 → images/og/" % n)
 
 
 if __name__ == "__main__":

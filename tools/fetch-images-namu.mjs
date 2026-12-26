@@ -12,6 +12,7 @@
  *
  * 실행:  node tools/fetch-images-namu.mjs           (없는 것만)
  *        node tools/fetch-images-namu.mjs --force    (덮어쓰기)
+ * 받은 PNG 는 python3 tools/make-thumbs.py 로 마무리한다(큰 그림·썸네일 WebP 로 바뀐다).
  *
  * ⚠️ 캐릭터 이미지 저작권은 SAMG엔터테인먼트에 있습니다. 개인용/로컬 용도로만 사용하세요.
  */
@@ -97,7 +98,7 @@ async function main() {
   const list = loadData();
   if (!fs.existsSync(IMG_DIR)) fs.mkdirSync(IMG_DIR, { recursive: true });
 
-  const need = list.filter((t) => FORCE || !fs.existsSync(path.join(IMG_DIR, t.id + ".png")));
+  const need = list.filter((t) => FORCE || !fs.existsSync(path.join(IMG_DIR, t.id + ".webp")));
   console.log(`전체 ${list.length}마리 · 이미지 필요 ${need.length}마리\n`);
   if (!need.length) return;
 

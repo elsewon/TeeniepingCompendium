@@ -17,7 +17,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "share-preview.pn
 
 BUBBLE = 620                      # 카드 폭 (실제 앱의 약 2배 크기로 그려 잘 보이게)
 IMG_H = round(BUBBLE / 1.91)      # og 표준 비율로 잘리는 높이
-PAGES = [("목록 페이지", "index.html"), ("이름 맞추기", "quiz.html"),
+PAGES = [("목록 페이지", "index.html"), ("이름 맞히기", "quiz.html"),
          ("개별 페이지", "p/heartsping.html")]
 
 

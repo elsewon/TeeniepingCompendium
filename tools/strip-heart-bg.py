@@ -23,6 +23,8 @@
   몸통 흰색은 분홍이 섞여 따뜻하다(소라핑 배는 R 이 B 보다 3~19 높다).
   그래서 거의 흰 픽셀은 차가울 때만 배경으로 본다.
 
+갓 받은 images/<id>.png 를 고친다. 끝나면 python3 tools/make-thumbs.py 로 마무리한다.
+
 사용법: python3 tools/strip-heart-bg.py [--apply]
 """
 import sys, os, colorsys

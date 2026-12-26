@@ -4,10 +4,10 @@
  *
  * 티니핑 한 마리당 완성된 정적 페이지를 p/<id>.html 로 만든다.
  *
- * 예전에는 detail.html 하나가 data/teeniepings.js(199KB, 157마리 전체)를 받아
- * 그중 한 마리를 JS 로 그렸다. 한 마리를 보려고 157마리 데이터를 받는 셈이었고,
+ * 예전에는 detail.html 하나가 데이터 파일을 통째로 받아
+ * 그중 한 마리를 JS 로 그렸다. 한 마리를 보려고 모든 티니핑을 받는 셈이었고,
  * 자바스크립트를 실행하지 않는 메신저 미리보기 크롤러에게는 빈 페이지로 보였다.
- * 지금은 내용을 빌드 때 미리 그려 두므로 페이지가 5KB 남짓으로 자체 완결한다.
+ * 지금은 내용을 빌드 때 미리 그려 두므로 페이지가 16KB 남짓으로 자체 완결한다.
  *
  * 머리말·꼬리말은 index.html 에서 그대로 떼어다 쓴다 (같은 내용을 세 번 적지 않으려고).
  */
@@ -16,16 +16,16 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { DATA } from "./build-data.mjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUT_DIR = path.join(ROOT, "p");
 const BASE = "https://elsewon.github.io/TeeniepingCompendium";
 const UP = "../";                 // p/<id>.html 에서 루트로 올라가는 길이
 
-/* ── 데이터 ───────────────────────────────────────────── */
-globalThis.window = {};
-await import(path.join(ROOT, "data/teeniepings.js"));
-const DATA = globalThis.window.TEENIEPINGS || [];
+/* ── 데이터 ─────────────────────────────────────────────
+   줄거리·관계·소품은 목록용 파일(data/teeniepings.js)에 싣지 않으므로, 원본을 합치는 build-data.mjs
+   에서 바로 가져온다. 불러오기만 해도 그 파일까지 새로 맞춰진다. */
 const BY_ID = Object.fromEntries(DATA.map((t) => [t.id, t]));
 
 /* ── util.js 재사용 ───────────────────────────────────────
@@ -60,7 +60,7 @@ const HEADER = section("header");
 const FOOTER = section("footer").replace(/\s*<p class="stats"[\s\S]*?<\/p>/, "");
 
 /* ── 관계 목록 ───────────────────────────── */
-/* 예전에는 SVG 관계 그래프를 그렸다. 관계는 많아야 5개(0개가 118마리)라
+/* 예전에는 SVG 관계 그래프를 그렸다. 관계는 대개 서넛이고 없는 마리도 많아(70마리)
  * 그래프로 얻는 것이 적고 자리만 크게 차지해, 마법·에피소드와 같은 칸에
  * 목록으로 넣는다.
  *
@@ -197,6 +197,23 @@ function storyText(plot, ctx) {
   return out + esc(plain);
 }
 
+/* 에피소드 칸. 회차마다 항목을 나누고, 읽어 주기 버튼은 칸 제목이 아니라 회차 이름 옆에 단다 —
+   누르면 그 회차만 읽는다(js/util.js). 칸 제목 옆에 하나만 두었을 때는 많게는 일곱 회차를 한
+   덩어리로 이어 읽어, 궁금한 화를 들으려면 앞의 것부터 다 들어야 했다.
+
+   회차는 제목 옆 배지가 아니라 줄거리 첫머리에 놓는다. 배지로 떠 있으면 눈이 한 번 더 옮겨 가야
+   하고, 읽어 주기가 문단만 읽어 회차를 빠뜨린다. 값이 이미 「1기 15화 「돌아와, 하츄핑」」처럼
+   온전한 이름이라 덧붙이는 말이 없다. 이름 뒤의 마침표는 읽어 줄 때 숨을 고르라고 두되 화면에서는
+   숨긴다(.speak-dot). */
+function episodesHTML(episodes, ctx) {
+  if (!episodes || !episodes.length) return "";
+  const items = episodes.map((e) =>
+    `<li><p><span class="ep-head"><b class="ep-title">${esc(e.episode)}</b>` +
+    `${speakBlockBtnHTML(`${e.episode} 읽어 주기`)}</span><span class="speak-dot">. </span>\n              ` +
+    `${storyText(e.plot, ctx)}</p></li>`).join("\n            ");
+  return `<ol class="ep-list">\n            ${items}\n          </ol>`;
+}
+
 /* 낱말 풀이 칸. 읽어 주기 버튼은 칸 제목이 아니라 항목마다 이름 옆에 달고, 누르면 그 항목만
    읽는다(js/util.js) — 번호를 눌러 내려온 아이가 그 풀이만 골라 듣는다. 칸 제목 옆에 하나만
    두었을 때는 풀이 여럿을 한 덩어리로 이어 읽어, 하나만 듣고 싶어도 처음부터 다 들어야 했다.
@@ -208,12 +225,12 @@ function notesHTML(notes) {
     const v = version(`images/glossary/${n.id}.webp`);
     const pic = v
       ? `<span class="note-pic"><img src="${UP}images/glossary/${encodeURIComponent(n.id)}.webp${v}"` +
-        ` alt="" width="112" height="112" loading="lazy"></span>`
+        ` alt="" width="168" height="168" loading="lazy"></span>`
       : "";
     return `<li id="note-${n.id}"><span class="note-no">${k + 1}</span>${pic}` +
       `<p><span class="note-head"><b class="note-term">${esc(n.term)}</b>` +
       `${speakBlockBtnHTML(`${n.term} 풀이 읽어 주기`)}</span>` +
-      `<span class="note-sep">. </span>${esc(n.text)}</p></li>`;
+      `<span class="speak-dot">. </span>${esc(n.text)}</p></li>`;
   }).join("\n            ");
   return `<ol class="note-list">\n            ${items}\n          </ol>`;
 }
@@ -242,98 +259,37 @@ function description(t) {
   return out.length > LIMIT + 20 ? out.slice(0, LIMIT).trim() + "…" : out;
 }
 
-/* 소품을 마법 설명에 녹인다.
+/* 마법 도구를 마법 설명에 녹인다.
  *
- * 153마리 가운데 **73마리는 마법 글이 이미 소품을 말하고 있다** (차차핑: "…물뿌리개를
- * 불러내 마법의 물을 뿌리기도 한다"). 거기에 소품을 또 적으면 같은 말을 두 번 한다.
- * 그래서 **글에 없는 마리에만** 손을 댄다.
+ * 마법 글은 대부분 도구를 스스로 말한다 (차차핑: "물뿌리개로 '희망의 물줄기'를 뿌려요").
+ * 거기에 도구를 또 적으면 같은 말을 두 번 하므로, **글에 도구가 없는 마리에만** 「마법 도구는
+ * …이에요」 한 문장을 앞에 세운다 (씽씽핑: "마법 도구는 킥보드예요. 누구든 마음대로 …").
  *
- * 딴 문장으로 붙이지 않고 **첫 문장 안에 넣는다.** 「마법 도구는 돋보기다. 호기심의
- * 마법으로 궁금한 것을 부풀린다」보다 「돋보기로 호기심의 마법을 써서 궁금한 것을
- * 부풀린다」가 한 문장으로 읽혀 자연스럽다.
+ * 글에 있는지는 도구의 낱말이 하나라도 나오는지로 본다. 띄어쓰기는 가리지 않고(깃털부채/깃털
+ * 부채), 붙여 쓴 긴 말은 끝 두 글자만 맞아도 같은 물건으로 친다(말굽자석/자석, 애착담요/담요).
  *
- * 첫 문장 모양이 셋이라 각각 다르게 넣는다.
- *   ① 「…마법으로 ~한다」   → 「소품으로 …마법을 써서 ~한다」
- *                            (키키핑: 막대사탕으로 장난기의 마법을 써서 주변을…)
- *   ② 「…마법을 쓴다/쓰는」   → 앞에 「소품으로」만 붙인다
- *                            (하츄핑: 손거울로 사랑의 마법을 쓰는 1기의 대표…)
- *   ③ 그 밖                  → 넣을 자리가 없다. 딴 문장으로 앞에 세운다
- *                            (그림핑: 마법 도구는 물감 붓이다. 마법 붓으로 그린…)
- * ③ 으로 억지로 밀어 넣으면 말이 어그러지므로 되는 것만 넣는다.
+ * 예전에는 「도구로 …마법을 써서」처럼 첫 문장 안에 끼워 넣었다. 문장 모양이 조금만 달라도
+ * 말이 엉켜서, 도구를 다른 말로 부르는 마리와 글자만 같은 마리를 손으로 적어 두어야 했다.
  *
- * 소품의 낱말이 글에 이미 있으면 손대지 않는데(같은 말을 두 번 하지 않으려고),
- * **뜻이 다른데 글자만 같은 경우**가 셋 있다. 아래 APART 에 적어 두고 ③ 으로 보낸다 —
- * 소품이 글에 없으니 밝혀 주어야 하고, 문장 안에 끼워 넣으면 같은 낱말이 한 문장에
- * 두 번 들어가 눈에 걸린다.
- *
- * ①의 자리는 '마법' 바로 뒤가 '으로' 일 때만 잡는다. 그림핑의 「마법 붓으로」처럼
- * 사이에 말이 끼면 걸리지 않아야 한다.
- *
- * 그리고 '마법' 이 문장 앞머리에 있을 때만 잡는다. 차밍핑은 「자기만의 기준으로
- * 매력지수를 매기고 바리깡 마법으로 머리 모양을 바꿔 버린다」인데, 뒤쪽 '마법으로'
- * 를 잡아 맨 앞에 소품을 붙이면 「핸드백으로 자기만의 기준으로…」가 되어
- * '으로' 가 겹치고 말이 엉킨다. 앞이 스무 자를 넘거나 거기 이미 '(으)로' 가 있으면
- * 손대지 않고 ③ 으로 보낸다.
- *
- * 조사는 받침을 따른다 — 없거나 ㄹ 이면 '로', 아니면 '으로' (손거울로·카메라로·
- * 막대사탕으로). '이에요/예요' 도 마찬가지다 (마법책이에요·카메라예요).
- * 괄호로 닫히는 소품이 있을 수 있어 끝 글자가 아니라 **마지막 한글 낱자**를 본다. */
-/* 거꾸로, **글이 소품을 다른 말로 이미 부르고 있는** 마리들. 글자가 안 맞아 못 알아보지만
-   같은 물건이므로 아무것도 보태지 않는다 (조아핑에 「마법 도구는 브러쉬다」를 붙이면
-   바로 뒤 「마법 붓으로」와 같은 말이 된다). 띄어쓰기만 다르거나(깃털부채/깃털 부채),
-   한 글자라 낱말로 안 잡히거나(큰북→북), 아예 딴 말인 경우(스패츌러→주걱)가 섞여 있다. */
-const SAID = new Set([
-  "조아핑",    // 브러쉬        → 글은 「마법 붓으로」
-  "그림핑",    // 물감 붓        → 글은 「마법 붓으로」
-  "까르핑",    // 깃털부채       → 글은 「마법 깃털 부채로」 (띄어쓰기)
-  "발레핑",    // 스노우볼       → 글은 「마법 스노볼로」
-  "샌드핑",    // 스패츌러       → 글은 「마법 주걱으로」
-  "요거핑",    // 나무스푼·요거트양 → 글은 「마법 숟가락과 … 요거트 양들로」
-  "다롱핑",    // 큰북          → 글은 「북을 두드려」
-  "루루핑",    // 통기타         → 글은 「기타와 노래로」
-  "차캐핑",    // 차캐핑의 얼굴도장 → 글은 「도장을 찍어」
-  "말랑핑",    // 줄 달린 탱탱볼   → 글은 「젤리볼을 던져」
-]);
-
-const APART = new Set([
-  "솔찌핑",    // 소품은 「구름 솜사탕」인데 글의 '구름' 은 하늘의 구름이다
-  "캔디핑",    // 소품은 「사탕 바구니」인데 글의 '사탕' 은 '사탕발림' 이다
-  "푸딩핑",    // 소품은 「푸딩 모양의 텀블러」인데 글의 '푸딩' 은 '푸딩 댄스' 다
-]);
-
-function withItem(item, magic, name) {
+ * 도구가 둘이면 쉼표 대신 「와/과」로 잇는다(별쿠션과 유모차예요). 조사는 받침을 따른다
+ * (마법책이에요·카메라예요). 괄호로 닫히는 도구가 있을 수 있어 끝 글자가 아니라 **마지막
+ * 한글 낱자**를 본다. */
+function withItem(item, magic) {
   const it = String(item || "").replace(/\n/g, " ").trim();
   const text = String(magic || "").trim();
   if (!it || it === "없음") return text;
 
-  if (SAID.has(name)) return text;          // 글이 이미 다른 말로 부르고 있다
-  const apart = APART.has(name);
-
-  // 소품의 낱말이 이미 글에 있으면 그대로 둔다
+  const bare = text.replace(/\s/g, "");
   const words = it.replace(/\(.*?\)/g, " ").split(/[,·과와및\s]+/).filter((w) => w.length >= 2);
-  if (!apart && words.some((w) => text.includes(w))) return text;
+  const said = (w) => bare.includes(w) || (w.length >= 4 && bare.includes(w.slice(-2)));
+  if (words.some(said)) return text;
 
-  const syl = [...it].reverse().find((ch) => {
-    const c = ch.charCodeAt(0) - 0xac00;
-    return c >= 0 && c <= 11171;
-  });
-  const jong = syl ? (syl.charCodeAt(0) - 0xac00) % 28 : -1;
-  const ro = (jong === 0 || jong === 8) ? "로" : "으로";       // 8 = 받침 ㄹ
-  const ida = jong === 0 ? "예요" : "이에요";
-
-  /* 앞머리가 짧고 거기에 '(으)로' 가 없을 때만 문장 안에 넣는다 */
-  const head = (re) => {
-    const m = re.exec(text);
-    return m && m[1].length <= 20 && !/[으]?로\s/.test(m[1]) ? m : null;
+  const open = (s) => { // 받침 없이 끝나는가
+    const syl = [...s].reverse().find((ch) => ch >= "가" && ch <= "힣");
+    return Boolean(syl) && (syl.charCodeAt(0) - 0xac00) % 28 === 0;
   };
-
-  const one = apart ? null : head(/^([^.!?]*?마법)으로\s/);      // ①
-  if (one) return text.replace(one[0], `${it}${ro} ${one[1]}을 써서 `);
-
-  /* '쓴다'·'써요' 도 받는다. 한글은 '쓰' 에 ㄴ 을 얹어도 '쓴' 이라는 딴 낱자가 되고
-     '써' 도 마찬가지라, '쓰' 로만 찾으면 둘 다 걸리지 않는다. */
-  if (!apart && head(/^([^.!?]*?)마법을 [쓰쓴써]/)) return `${it}${ro} ${text}`;   // ②
-  const line = `마법 도구는 ${it}${ida}.`;                      // ③
+  const named = it.split(/\s*,\s*/).reduce((a, b) => `${a}${open(a) ? "와" : "과"} ${b}`);
+  const line = `마법 도구는 ${named}${open(named) ? "예요" : "이에요"}.`;
   return text ? `${line} ${text}` : line;
 }
 
@@ -344,25 +300,13 @@ function page(t) {
   const gradeClass = ["로열", "레전드", "빌런"].includes(t.grade) ? "grade-" + t.grade : "";
 
   /* 내용이 없는 칸은 블록째 내보내지 않는다. 「아직 정보가 준비되지 않았어요 🌱」가
-     118장에 떠 있었는데, 대부분은 앞으로도 채워질 것이 아니라 원작에 없는 것이다
-     (관계가 그렇다 — 39마리만 짝이 있다). 없는 것을 없다고 알리느니 자리를 비운다.
+     한때 118장에 떠 있었는데, 대부분은 앞으로도 채워질 것이 아니라 원작에 없는 것이다
+     (뚜렷한 짝이 없는 마리가 그렇다). 없는 것을 없다고 알리느니 자리를 비운다.
      마법 칸은 소품이 함께 들어가므로 둘을 합친 뒤에 비었는지 본다 —
-     샤를핑은 마법 서술문이 없지만 소품(장난감 칼)은 있어 그 한 줄이 남는다. */
-  const magicText = withItem(t.item, t.magic, t.nameKo);
-  /* 회차는 제목 옆 배지가 아니라 줄거리 첫머리에 놓는다 — 소품을 마법 설명 안에
-     넣은 것과 같은 결이다. 배지로 떠 있으면 눈이 한 번 더 옮겨 가야 하고, 읽어 주기
-     버튼이 문단만 읽어 회차를 빠뜨린다. 값이 이미 「1기 15화 「돌아와, 하츄핑」」처럼
-     온전한 이름이라 덧붙이는 말 없이 마침표만 찍어 세운다.
-     여러 회차에 걸쳐 나오는 마리는 회차마다 문단을 나눈다 — 읽어 주기도 따로 붙어
-     궁금한 화만 골라 들을 수 있다.
-
-     회차 이름 뒤에서 줄을 넘긴다. <br> 뒤에 진짜 줄바꿈을 하나 더 두는 것은 읽어
-     주기 때문이다 — 그 버튼은 감싼 문단의 textContent 를 읽는데(js/util.js), <br> 은
-     글자를 남기지 않아 「…하츄핑」.로미가」처럼 두 줄이 붙어 읽힌다. */
+     마법 이야기는 아직 없고 소품만 알려진 마리도 그 한 줄은 남는다. */
+  const magicText = withItem(t.item, t.magic);
   const ctx = { self: t, seasonKey: t.seasonKey, notes: new Map() };
-  const storyHTML = (t.episodes || [])
-    .map((e) => `<p>${e.episode ? `${esc(e.episode)}.<br>\n            ` : ""}${storyText(e.plot, ctx)}</p>`)
-    .join("\n          ");
+  const story = episodesHTML(t.episodes, ctx);   // 낱말 번호를 ctx 에 모으므로 풀이보다 먼저
   const notes = notesHTML(ctx.notes);
   const relations = relationsHTML(t);
   const block = (title, body) => (body
@@ -389,7 +333,7 @@ function page(t) {
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="${url}">
   <link rel="icon" type="image/svg+xml" href="${UP}images/favicon.svg">
-  <link rel="apple-touch-icon" href="${UP}images/heartsping.png">
+  <link rel="apple-touch-icon" href="${UP}images/touch-icon.png">
   <link rel="stylesheet" href="${UP}css/styles.css">
 </head>
 <body>
@@ -429,7 +373,7 @@ ${HEADER}
           ? `<p>${esc(t.intro).replace(/\n/g, "<br>\n            ")}</p>` : "")}
         ${block(`🪄 마법${speakBlockBtnHTML("마법 설명 읽어 주기")}`, magicText
           ? `<p>${esc(magicText)}</p>` : "")}
-        ${block(`📖 에피소드${speakBlockBtnHTML("에피소드 줄거리 읽어 주기")}`, storyHTML)}
+        ${block("📖 에피소드", story)}
         ${block("📝 낱말 풀이", notes)}
         ${block("🔗 관계", relations)}
       </div>
@@ -455,7 +399,7 @@ ${FOOTER}
  *
  * 그래서 같은 이름에 덮어쓰고, 명단에서 빠진 것만 따로 지운다.
  * 내용이 그대로인 파일은 아예 건드리지 않는다 — 손댄 시각만 바뀌어도
- * 아이클라우드가 157개를 통째로 다시 올린다. */
+ * 아이클라우드가 176개를 통째로 다시 올린다. */
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
 const keep = new Set(DATA.map((t) => `${t.id}.html`));

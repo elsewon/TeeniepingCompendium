@@ -1,4 +1,4 @@
-/* ===== 이름 맞추기 (난도: 쉬움/보통/어려움) ===== */
+/* ===== 이름 맞히기 (난도: 쉬움/보통/어려움) ===== */
 const MODES = {
   easy:   { choices: true, silhouette: false },
   normal: { choices: false, silhouette: false },
@@ -94,7 +94,12 @@ function startMode(m) {
    연달아 누르면 켜던 세션은 그대로 두고 넘어갈 곳만 바꾼다. */
 function listenAndStart() {
   const gen = ++stageGen;
-  mic.onSettled = () => { if (gen !== stageGen) return; showStage(); nextQuestion(); };
+  mic.onSettled = () => {
+    if (gen !== stageGen) return;
+    showStage();
+    nextQuestion();
+    if (document.visibilityState === "hidden") stopHearing();     // 허락을 기다리는 사이 다른 앱으로 갔다
+  };
   if (mic.off) { settleMic(); return; }  // 손으로 꺼 두었다(「싫어요」·마이크 단추) — 켜지 않고 바로 간다
   if (!mic.wanted) { mic.wanted = true; startHearing(MIC_WAIT_MS); }
   else if (mic.settled) settleMic();     // 이미 켜져 있으면 바로 넘어간다
@@ -428,8 +433,10 @@ function renderNameSlot() {
   wakeAudio();
   // 이번 문제의 창. 세션은 문제 화면에 들어올 때 이미 켜져 있다 — 그새 저절로 끝나
   // 있으면 이 흐름에서 다시 켠다 (iOS 는 흐름 밖의 start 를 막을 수 있다).
-  hearing = { text: "", matched: false, over: false, base: mic.count, onSettled: null };
-  if (mic.wanted && !mic.rec && !mic.dead) startHearing();
+  const question = { text: "", matched: false, over: false, base: mic.count, onSettled: null };
+  hearing = question;
+  mic.restarts = 0;
+  if (mic.wanted && !mic.recognition && !mic.dead) startHearing();
 
   // 카운트다운은 타이머가 켜져 있을 때, 넷이 갖춰져야 시작한다 — 그림이 화면에 나타나고
   // (whenImageShown), 마이크가 정해져 있고(첫 문제는 startMode 가 이미 기다렸고, 다시 켜는 중이면
@@ -442,9 +449,10 @@ function renderNameSlot() {
   c.tryStart = () => {
     if (c.started || seq !== countdownSeq) return;   // 이미 시작했거나, 기다리는 사이 나갔다
     if (!timerOn) return;                            // 타이머를 껐으면 세지 않는다 — 눌러서 본다
+    if (!imageShown || question.over) return;
     // 마이크는 켜려는 중일 때만 기다린다 — 접었거나(dead) 쓰지 않기로 했으면(wanted 아님)
-    // 기다릴 것이 없다.
-    if (!imageShown || !(mic.settled || mic.dead || !mic.wanted)) return;
+    // 기다릴 것이 없다. 그 사이 마이크가 끊겨 다시 켜는 중일 수 있어, 정해지면 또 불리게 건다.
+    if (!(mic.settled || mic.dead || !mic.wanted)) { question.onSettled = c.tryStart; return; }
     c.started = true;                 // 그림과 마이크 양쪽에서 불리므로 한 번만 시작한다
     const run = ++c.run;              // 세기 전에 타이머를 끄면 이 시작은 무효다(haltCountdown)
     const live = () => seq === countdownSeq && run === c.run && timerOn;
@@ -453,7 +461,7 @@ function renderNameSlot() {
       whenAudioReady(() => { if (live()) startCountdown(slot); });
     });
   };
-  hearing.onSettled = c.tryStart;
+  question.onSettled = c.tryStart;
   whenImageShown(el.image, () => { imageShown = true; c.tryStart(); });
 }
 
@@ -540,16 +548,17 @@ function revealName(mark) {
    틀렸거나 말이 없으면 아무 표시도 하지 않는다 — 지어낸 이름은 인식기가 자주 어긋나서
    맞게 말했는데 X 를 받는 일이 생기고, 말이 없었던 것은 틀린 것이 아니다.
 
-   들은 말은 js/hear.js 의 fixHeard 로 이름으로 고쳐 견준다. 후보 셋 중 하나라도 정답이면
-   맞힌 것으로 치고, 소리 열쇠가 같은 짝(아야핑/아아핑)은 둘 다 정답이다(sameName).
+   들은 말은 js/hear.js 의 fixHeard 로 이름으로 고쳐 보여 주고, 정답인지는 heardAs 로 가린다.
+   지어낸 이름은 곧잘 다르게 적히므로 정답에 충분히 가까우면 맞힌 것으로 친다.
    한 번 맞혔으면 그 뒤에 딴말을 해도 맞힌 것이다.
 
    듣기는 문제가 아니라 문제 화면 단위다. 난도 칸을 누른 그 흐름 안에서 start() 를 불러야
    사파리가 허락을 묻고 켜 주며, 허락이 정해지면 그때 첫 문제를 낸다(startMode). 그 뒤로는
    문제 사이에도 끄지 않는다 — iOS 는 인식기를 켜고 끌 때마다 알림음을 내는데, 문제마다
-   켜고 끄니 문제마다 두 번씩 울렸다. 난도 화면으로 나가거나 화면을 떠날 때 끈다.
+   켜고 끄니 문제마다 두 번씩 울렸다. 난도 화면으로 나가거나 다른 탭·앱·페이지로 가면
+   끄고, 돌아오면 다시 켠다.
    저절로 끝나면(긴 침묵·세션 한도·네트워크) 다시 켠다 — 곧장 끝나기를 되풀이하면
-   세 번까지만. 다시 켤 때는 이미 허락된 뒤라 창은 뜨지 않고 알림음만 한 번 난다.
+   한 문제에 세 번까지만. 다시 켤 때는 이미 허락된 뒤라 창은 뜨지 않고 알림음만 한 번 난다.
 
    결과는 세션 내내 쌓이므로 문제마다 창을 낸다. 문제를 시작할 때 그때까지의 결과 수를
    적어 두고(hearing.base) 그 뒤에 온 것만 이번 문제로 본다. 3초 판정 뒤에 오는 것은
@@ -566,13 +575,12 @@ function revealName(mark) {
 
    인식이 없는 브라우저(파이어폭스 등)나 허락을 받지 못한 기기에서는 마이크 표시를 내지
    않고 카운트다운만 돈다 — 아무 일도 안 하는 것을 남기지 않는 것은 목록과 같다. 한 번
-   거부하면 단추를 눌러도 브라우저가 허락 창을 다시 띄워 주지 않으므로 남겨 둘 까닭이 없다.
-   인식기 클래스는 부를 때마다 window 에서 찾는다 — 시험할 때 가짜를 끼워 넣기 쉽게. */
+   거부하면 단추를 눌러도 브라우저가 허락 창을 다시 띄워 주지 않으므로 남겨 둘 까닭이 없다. */
 const MIC_WAIT_MS = 30000;          // 처음 켤 때(허락 창) 기다리는 한도 — 신호가 없는 브라우저용 안전망
 const MIC_RESTART_WAIT_MS = 2000;   // 문제 도중에 다시 켤 때 기다리는 한도
 const ECHO_MS = 4000;               // 공개한 정답이 되돌아 들리는 것으로 보는 시간
 const mic = {
-  rec: null,          // 지금 듣고 있는 인식기
+  recognition: null,  // 지금 듣고 있는 인식기
   wanted: false,      // 문제 화면에 있어 켜 두어야 하는가
   listening: false,   // 실제로 듣는 중인가 (start 뒤)
   settled: false,     // 켜졌든 못 켜졌든 정해졌는가
@@ -580,14 +588,11 @@ const mic = {
   off: false,         // 손으로 꺼 두었다(「싫어요」·마이크 단추) — 단추를 누를 때까지 스스로 켜지 않는다
   count: 0,           // 이번 세션에서 지금까지 쌓인 결과 수
   restarts: 0,
-  startedAt: 0,
   capTimer: null,
   onSettled: null,    // 정해지면 한 번 부를 것 (첫 문제 내기)
 };
 let hearing = null;      // 이번 문제에 들린 것 { text, matched, over, base, onSettled }
 let lastReveal = null;   // 마지막으로 읽어 준 정답 { name, at }
-
-const recognitionClass = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 
 /* 검색창의 마이크(index.html)와 같은 그림 */
 const MIC_ICON =
@@ -618,7 +623,7 @@ function toggleMic() {
   if (mic.dead) return;
   // 끄는 것도 정해진 것이다 — 다시 켜던 중에 끄면 그 마이크를 기다리던 카운트다운을 풀어 준다.
   // 손으로 껐으니 다음 문제·다른 난도·뒤로 가기로 돌아왔을 때도 스스로 켜지 않는다(off).
-  if (mic.rec) { stopHearing(); mic.off = true; settleMic(); return; }
+  if (mic.recognition) { stopHearing(); mic.off = true; settleMic(); return; }
   // 켠다. 「싫어요」로 시작했다면 브라우저가 처음 묻는 것이라 여기서 허락 창이 뜬다 — 누른 흐름
   // 안이라 사파리도 묻는다. 거부하면 오류 처리가 단추를 거둔다(giveUpMic). 손으로 켠 것이니
   // 다시 켜기 횟수도 새로 센다.
@@ -749,124 +754,111 @@ function isEcho(name) {
   return !!lastReveal && performance.now() - lastReveal.at < ECHO_MS && sameName(name, lastReveal.name);
 }
 
-/* 문제 화면에 들어올 때 켠다(누른 흐름 안에서). 저절로 끝났을 때는 onend 가 다시 부르고,
-   그래도 안 켜져 있으면 다음 문제를 누를 때(renderNameSlot) 그 흐름에서 또 켠다. */
-/* soft — 누른 흐름 밖에서 켜 보는 것(되살아날 때). iOS 가 막으면 거부처럼 보이지만
+/* 문제 화면에 들어올 때 켠다(누른 흐름 안에서). 저절로 끝났을 때는 finish 가 다시 부르고,
+   그래도 안 켜져 있으면 다음 문제를 누를 때(renderNameSlot) 그 흐름에서 또 켠다.
+   soft — 누른 흐름 밖에서 켜 보는 것(돌아왔을 때). iOS 가 막으면 거부처럼 보이지만
    '허락 안 함'이 아니므로 접지 않고 꺼 둔다. 다음 문제나 마이크 단추를 누를 때 흐름 안에서 켠다. */
 function startHearing(waitMs, soft) {
   if (!mic.wanted) return;
-  const R = recognitionClass();
-  if (!R || mic.dead) { settleMic(); return; }   // 기다릴 것이 없다
-  if (mic.rec) return;
+  if (!recognitionClass() || mic.dead) { settleMic(); return; }   // 기다릴 것이 없다
+  if (mic.recognition) return;
   mic.settled = false;
   clearTimeout(mic.capTimer);
   mic.capTimer = setTimeout(settleMic, waitMs || MIC_RESTART_WAIT_MS);
 
-  const r = new R();
-  r.soft = !!soft;
-  r.everStarted = false;
-  r.lang = "ko-KR";
-  r.interimResults = true;
-  r.continuous = true;            // 문제 사이에도 끊기지 않게
-  r.maxAlternatives = 3;          // 첫 후보가 어긋나도 뒤 후보가 이름으로 풀리는 일이 잦다
+  const recognition = createRecognition({ continuous: true });    // 문제 사이에도 끊기지 않게
+  let startedAt = null;
+  let heardAnything = false;
 
   // 실제로 녹음이 시작됐다 — 허락 창이 모두 닫힌 뒤다. start 가 아니라 audiostart 를 기다린다:
   // iOS 는 start 를 보낸 뒤에 시스템의 음성 인식 허락 창을 한 번 더 띄우고, 녹음은 그 창이
   // 닫힌 뒤에야 시작한다. start 에서 문제를 내면 허락 창 뒤에서 문제가 먼저 떠 있었다.
-  r.onstart = null;
-  r.onaudiostart = () => {
-    if (mic.rec !== r) return;
-    r.everStarted = true;
-    mic.startedAt = performance.now();
+  recognition.onaudiostart = () => {
+    startedAt = performance.now();
     paintMic(true);
     settleMic();
   };
-  r.onresult = (e) => {
-    if (mic.rec !== r) return;
-    mic.count = e.results.length;
-    if (!hearing || hearing.over) return;
-    // 이번 문제의 창(base 뒤)만 훑는다. 앞선 결과는 굳은 것이고 마지막 결과는 아직 바뀌는
-    // 중일 수 있는데, 어느 쪽이든 정답이 들렸으면 들린 것이다. 보여 줄 말은 뒤에 말한 것이
-    // 앞에 말한 것을 덮되, 이름으로 풀리는 후보를 앞세운다.
-    let shown = "";
-    for (let i = hearing.base; i < e.results.length; i++) {
-      const res = e.results[i];
-      let pick = "";
-      for (let j = 0; j < res.length; j++) {
-        const guess = fixHeard(cleanHeard(res[j].transcript));
-        if (!guess) continue;
-        if (isEcho(guess)) { pick = ""; break; }   // 방금 읽어 준 정답이 되돌아온 것
-        if (sameName(guess, current.nameKo)) { hearing.matched = true; pick = current.nameKo; break; }
-        if (!pick || (NAMES.has(guess) && !NAMES.has(pick))) pick = guess;
-      }
-      if (pick) shown = pick;
-    }
-    if (hearing.matched) shown = current.nameKo;   // 한 번 맞혔으면 그 이름을 그대로 보여 준다
-    if (!shown) return;                            // 들린 것이 비면 보이던 것(숫자)을 그대로 둔다
-    hearing.text = shown;
-    paintHeard(shown);
-    // 타이머가 꺼져 있으면 기다릴 3초가 없다 — 맞는 이름이 들리면 그 자리에서 연다
-    if (hearing.matched && !timerOn) revealNow(true);
+  recognition.onresult = ({ results }) => {
+    heardAnything = true;
+    mic.count = results.length;
+    if (hearing && !hearing.over) judgeHeard(results);
   };
-  r.onerror = (e) => {
-    if (mic.rec !== r) return;
-    if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
-      if (!r.soft) {              // 흐름 밖에서 켜 본 것이면 막힌 것일 뿐이라 접지 않는다
-        giveUpMic();
-        showToast("마이크를 쓸 수 없어요 🥲");
-      }
-    }
-    settleMic();                  // 거부도 '정해진 것'이다 — 첫 문제를 더 기다리게 하지 않는다
-    // no-speech·aborted·network 는 곧이어 오는 onend 가 이어서 맡는다
-  };
-  r.onend = () => {
-    if (mic.rec !== r) return;    // 이미 끊고 새것으로 넘어갔다
-    mic.rec = null;
+  const finish = () => {
+    abortRecognition(recognition);
+    mic.recognition = null;
     paintMic(false);
     settleMic();                  // 켜 보지도 못하고 끝났어도 정해진 것이다
     if (!mic.wanted || mic.dead) return;
-    if (r.soft && !r.everStarted) return;   // 흐름 밖에서 켜 보다 막힌 것 — 누를 때까지 꺼 둔다
-    // 한참 듣다가 끝난 것이면 되풀이가 아니다 — 켠 횟수를 처음부터 센다
-    if (performance.now() - mic.startedAt > 5000) mic.restarts = 0;
+    if (soft && startedAt === null) return;     // 흐름 밖에서 켜 보다 막힌 것 — 누를 때까지 꺼 둔다
+    // 들은 것이 있거나 한참 듣다가 끝난 것이면 되풀이가 아니다 — 켠 횟수를 처음부터 센다
+    const wasUseful = heardAnything || (startedAt !== null && performance.now() - startedAt > 5000);
+    if (wasUseful) mic.restarts = 0;
     if (mic.restarts < 3) { mic.restarts++; startHearing(); }
   };
+  recognition.onend = finish;
+  recognition.onerror = ({ error }) => {        // 사파리는 켜지 못했을 때 오류만 주고 끝을 주지 않는다
+    if (isMicrophoneBlocked(error) && !soft) {
+      giveUpMic();
+      showToast(MICROPHONE_BLOCKED_MESSAGE);
+    }
+    finish();
+  };
 
-  mic.rec = r;
+  mic.recognition = recognition;
   mic.count = 0;                    // 새 세션의 결과는 0 부터 쌓인다
   if (hearing) hearing.base = 0;    // 이번 문제의 창도 거기서부터
   try {
-    r.start();
+    recognition.start();
   } catch {
-    mic.rec = null;
+    mic.recognition = null;
     giveUpMic();                  // 시작부터 안 되면 이번 방문에서는 접는다
     settleMic();
   }
-  // 표시는 아직 켜지 않는다 — 실제로 듣기 시작하면(onstart) 켠다
 }
 
-/* 문제 화면을 떠날 때 끈다 — 난도 화면으로 나가기, 화면 떠나기, 쉬움으로 가기.
-   처리기를 먼저 떼어 낸다 — 뒤늦은 onend 가 새 세션을 끄거나 다시 켜면 안 된다. */
+/* 이번 문제의 창(base 뒤)만 훑는다. 굳은 결과는 다음부터 보지 않는다 — 한 문제를 오래 열어 두면
+   볼 것이 끝없이 쌓인다. 보여 줄 말은 뒤에 말한 것이 앞에 말한 것을 덮는다. */
+function judgeHeard(results) {
+  const waiting = Array.from(results).slice(hearing.base);
+  hearing.base += waiting.slice(0, -1).filter(({ isFinal }) => isFinal).length;
+  let shown = "";
+  for (const result of waiting) {
+    const texts = Array.from(result, ({ transcript }) => cleanHeard(transcript)).filter(Boolean);
+    const guess = fixHeard(texts, result.isFinal);
+    if (!guess || isEcho(guess)) continue;
+    if (heardAs(texts, current.nameKo)) hearing.matched = true;
+    shown = hearing.matched ? current.nameKo : guess;
+  }
+  if (!shown) return;               // 들린 것이 비면 보이던 것(숫자)을 그대로 둔다
+  hearing.text = shown;
+  paintHeard(shown);
+  // 타이머가 꺼져 있으면 기다릴 3초가 없다 — 맞는 이름이 들리면 그 자리에서 연다
+  if (hearing.matched && !timerOn) revealNow(true);
+}
+
 function stopHearing() {
   mic.wanted = false;
   mic.onSettled = null;
   clearTimeout(mic.capTimer);
   mic.capTimer = null;
-  const r = mic.rec;
-  mic.rec = null;
-  if (r) {
-    r.onstart = r.onaudiostart = r.onresult = r.onerror = r.onend = null;
-    try { r.abort(); } catch { /* 이미 끝난 인식기면 던질 수 있다 */ }
-  }
+  if (mic.recognition) abortRecognition(mic.recognition);
+  mic.recognition = null;
   paintMic(false);
 }
-window.addEventListener("pagehide", stopHearing);   // 다른 페이지로 가면 끈다 — 목록의 말해서 찾기와 같은 까닭
-/* 다른 페이지에 다녀와 되살아나면(bfcache) 마이크는 떠날 때 꺼 둔 채다. 문제 화면이면 다시
-   켜 본다 — iOS 는 누른 흐름 밖에서 켜는 것을 막을 수 있는데, 그러면 꺼진 채로 두고 다음
-   문제를 누를 때나 마이크 단추로 켠다(soft). 그때의 거부는 '허락 안 함'이 아니라 접지 않는다. */
-window.addEventListener("pageshow", (e) => {
-  if (!e.persisted || el.stage.hidden || !mode || MODES[mode].choices || mic.dead || mic.off) return;
+
+function resumeHearing() {
+  if (el.stage.hidden || !mode || MODES[mode].choices || mic.dead || mic.off) return;
   mic.wanted = true;
   startHearing(MIC_RESTART_WAIT_MS, true);
+}
+
+/* 다른 페이지·탭·앱으로 가면 끄고, 돌아오면 다시 켜 본다 — 마이크 안내(quiz.html 의 #micNote)에서 한 약속이다.
+   문제 화면이 뜨기 전에는 건드리지 않는다. 허락 창이 떠 있을 때다. */
+window.addEventListener("pagehide", stopHearing);
+window.addEventListener("pageshow", ({ persisted }) => { if (persisted) resumeHearing(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") resumeHearing();
+  else if (!el.stage.hidden) stopHearing();
 });
 
 /* ===== 비프음 =====

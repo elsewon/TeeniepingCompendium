@@ -11,22 +11,23 @@
                      모야핑 돋보기 렌즈는 유리라 채워져 있어야 하는데 지금 그림에서
                      비어 있어, 그대로 두면 후보에서도 뚫려 버린다
   3) 여백 균형        balance-size — 카드에서 다른 마리와 같은 크기로 보이게
-  4) 512 로 축소      여기서 딱 한 번. 1~3 을 원본 해상도에서 끝내야 윤곽이 매끈하다
-     (512 로 먼저 줄여 놓고 오려내면 가장자리가 거칠어진다)
+  4) 1024 로 맞추기   여기서 딱 한 번. 1~3 을 원본 해상도에서 끝내야 윤곽이 매끈하다
+     (먼저 줄여 놓고 오려내면 가장자리가 거칠어진다). 원본이 작으면 여기서 키운다
 
-썸네일(400px webp)과 og 카드도 함께 다시 만든다.
+큰 그림(images/<id>.webp)과 썸네일은 tools/make-thumbs.py 의 finish 가 쓰고, og 카드도 함께
+다시 만든다. 표지(images/og/site·quiz·rank.jpg)에 서는 로열 티니핑을 바꿨으면
+python3 tools/build-og.py --covers 도 돌린다.
 """
 import importlib.util
 import os
 import sys
+import tempfile
 
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from cutout import cutout, punch_like
-
-FULL_MAX, THUMB_MAX = 512, 400        # tools/make-thumbs.py 와 같은 값
 
 
 def _load(name, path):
@@ -43,7 +44,7 @@ def charpx(path):
 
 
 def apply(pid, src, dry=False, punch=True):
-    dst = os.path.join(ROOT, "images", pid + ".png")
+    dst = os.path.join(ROOT, "images", pid + ".webp")
     if not os.path.exists(dst):
         sys.exit(f"도감에 없는 id: {pid}")
     before = charpx(dst)
@@ -58,29 +59,26 @@ def apply(pid, src, dry=False, punch=True):
     else:
         print("   구멍 뚫기 건너뜀 (--no-punch)")
 
-    out = dst if not dry else "/tmp/apply-preview.png"
-    im.save(out, "PNG")
-    _load("bal", "tools/balance-size.py").balance(out, True)   # ③ 여백 균형
-    im = Image.open(out).convert("RGBA")
-    if max(im.size) > FULL_MAX:                        # ④ 축소 — 여기 한 번뿐
-        im.thumbnail((FULL_MAX, FULL_MAX), Image.LANCZOS)
-        im.save(out, "PNG")
-    print(f"   캐릭터 {before}px → {charpx(out)}px · 캔버스 {im.size}")
-    if dry:
-        print(f"   미리보기: {out} (반영하지 않음)")
-        return
+    with tempfile.TemporaryDirectory() as d:
+        tmp = os.path.join(d, "balanced.png")
+        im.save(tmp, "PNG")
+        _load("bal", "tools/balance-size.py").balance(tmp, True)   # ③ 여백 균형
+        im = Image.open(tmp).convert("RGBA")
+        im.load()
 
-    t = im.copy()
-    t.thumbnail((THUMB_MAX, THUMB_MAX), Image.LANCZOS)
-    t.save(os.path.join(ROOT, "images", "thumb", pid + ".webp"), "WEBP", quality=86, method=6)
+    thumbs = _load("thumbs", "tools/make-thumbs.py")
+    size = im.size[0]
+    if dry:
+        out = os.path.join(tempfile.gettempdir(), "apply-preview.png")
+        thumbs.to_full(im).save(out, "PNG")
+        print(f"   캔버스 {size}px → {thumbs.FULL_MAX}px · 미리보기: {out} (반영하지 않음)")
+        return
+    thumbs.finish(im, pid)                             # ④ 크기 맞추기 — 여기 한 번뿐
+    print(f"   캐릭터 {before}px → {charpx(dst)}px · 캔버스 {size}px → {thumbs.FULL_MAX}px")
 
     og = _load("og", "tools/build-og.py")
-    e = next(x for x in og.load_data() if x["id"] == pid)
-    tags = [(e["season"], "season"), (e["grade"], e["grade"])]
-    if e.get("gender"):
-        tags.append((e["gender"], e["gender"]))
-    og.build_card(dst, e["nameKo"], tags, os.path.join(ROOT, "images", "og", pid + ".jpg"))
-    print(f"   images/{pid}.png · thumb/{pid}.webp · og/{pid}.jpg 갱신")
+    og.build_cards([pid])
+    print(f"   images/{pid}.webp · thumb/{pid}.webp · og/{pid}.jpg 갱신")
 
 
 if __name__ == "__main__":

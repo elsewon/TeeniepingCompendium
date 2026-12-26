@@ -1,5 +1,6 @@
 /* ===== 티니핑 전체 로스터 (PDF 도감 시즌1~6 기준, 7기는 방영 중이라 나무위키 기준) =====
- * 권위 있는 전체 명단. build-data.mjs 가 이 파일 + details.js 를 병합해
+ * 권위 있는 전체 명단. build-data.mjs 가 여기에 intro.js(소개) · magic.js(마법) ·
+ * ep-*.json(줄거리) · relations.js(관계) · details.js(id·색) 를 이름으로 합쳐
  * ../data/teeniepings.js 를 생성한다.
  * 등급: PDF 색상 코드 — 노랑=로열, 초록=레전드, 보라=빌런, 나머지=일반.
  */

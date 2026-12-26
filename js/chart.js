@@ -1,5 +1,5 @@
 /* ===== 통계 그래프 =====
- * Worker 의 /series 를 불러 목록·이름 맞추기·인기 차트의 방문 추이를 그린다.
+ * Worker 의 /series 를 불러 목록·이름 맞히기·인기 차트의 방문 추이를 그린다.
  *
  * 영역마다 색 하나씩, 세 줄이다. 색이 세 가지뿐이라 색각 이상에서도 구별이 쉽다
  * (모든 짝에서 검사 통과).
@@ -10,14 +10,12 @@
  *
  * 통계 페이지(stats.html) 자체는 세지 않으므로 여기에도 나오지 않는다.
  */
-const CHART_API = "https://teenieping-counter.elsewon.workers.dev";
-
 let days = 7;
 
 /* 색은 dataviz 팔레트의 1~3번 슬롯. 세 색은 모든 짝에서 검사를 통과한다. */
 const SCOPES = [
   { key: "list", label: "목록" },
-  { key: "quiz", label: "이름 맞추기" },
+  { key: "quiz", label: "이름 맞히기" },
   { key: "rank", label: "인기 차트" },
 ];
 const SERIES = SCOPES.map((sc, i) => ({
@@ -154,19 +152,12 @@ function csvName() {
 /* 방문 경로 — 많이 들어온 순으로 REF_SHOWN 개. 막대는 가장 큰 값 대비 길이다.
    공유 버튼이 있던 때 따로 세던 「공유 링크」(_share)는 Worker 가 내보내지 않는다(worker/counter.js). */
 const REF_SHOWN = 20;
-async function loadInflow() {
-  el.inflow.innerHTML = `<li class="empty">불러오는 중…</li>`;
-  let rows = null;
-  try {
-    const res = await fetch(`${CHART_API}/refs?days=${refDays}&limit=${REF_SHOWN}`,
-      { mode: "cors", cache: "no-store", signal: timeoutSignal(STATS_TIMEOUT) });
-    if (res.ok) rows = (await res.json()).rows;
-  } catch { /* 아래에서 안내 */ }
-
-  if (!rows) {
+const showInflow = latestOnly((answer) => {
+  if (!answer) {
     el.inflow.innerHTML = `<li class="empty">불러오지 못했어요 🥲</li>`;
     return;
   }
+  const { rows } = answer;
   if (!rows.length) {
     el.inflow.innerHTML = `<li class="empty">이 기간에는 기록이 없어요 🌱</li>`;
     return;
@@ -177,6 +168,11 @@ async function loadInflow() {
       <span class="inflow-bar"><i style="width:${(r.n / max) * 100}%"></i></span>
       <span class="inflow-num">${r.n.toLocaleString("ko-KR")}</span>
     </li>`).join("");
+});
+
+function loadInflow() {
+  el.inflow.innerHTML = `<li class="empty">불러오는 중…</li>`;
+  showInflow(callStats(`/refs?days=${refDays}&limit=${REF_SHOWN}`));
 }
 
 el.refTabs.addEventListener("click", (e) => {
@@ -207,15 +203,8 @@ function drawTiles(stats) {
 }
 
 async function loadTiles() {
-  try {
-    const res = await fetch(`${CHART_API}/stats`,
-      { mode: "cors", cache: "no-store", signal: timeoutSignal(STATS_TIMEOUT) });
-    if (res.ok) drawTiles(await res.json());
-  } catch { /* 숫자가 없으면 그냥 비워 둔다 */ }
-}
-
-function redraw() {
-  draw();
+  const stats = await callStats("/stats");
+  if (stats) drawTiles(stats);    // 숫자가 없으면 그냥 비워 둔다
 }
 
 el.spanTabs.addEventListener("click", (e) => {
@@ -238,18 +227,16 @@ el.csvDownload.addEventListener("click", () => {
   URL.revokeObjectURL(url);
 });
 
-async function load() {
+const showSeries = latestOnly((answer) => {
+  data = answer;
+  if (data) draw();
+  else el.plot.innerHTML = `<div class="empty">통계를 불러오지 못했어요 🥲</div>`;
+});
+
+function load() {
+  data = null;                    // 새 구간을 받는 동안 앞 구간을 CSV 로 내려받지 않게
   el.plot.innerHTML = `<div class="empty">불러오는 중…</div>`;
-  try {
-    const res = await fetch(`${CHART_API}/series?days=${days}`,
-      { mode: "cors", cache: "no-store", signal: timeoutSignal(STATS_TIMEOUT) });
-    data = res.ok ? await res.json() : null;
-  } catch { data = null; }
-  if (!data) {
-    el.plot.innerHTML = `<div class="empty">통계를 불러오지 못했어요 🥲</div>`;
-    return;
-  }
-  redraw();
+  showSeries(callStats(`/series?days=${days}`));
 }
 
 load();

@@ -34,7 +34,7 @@ function shade(hex, amt) {
 }
 
 /* 플레이스홀더 SVG 생성 — 실제 이미지가 없을 때 사용.
-   images/<id>.png 파일이 있으면 그걸 우선 쓰도록 imageMarkup 에서 처리. */
+   images/<id>.webp 파일이 있으면 그걸 우선 쓰도록 imageMarkup 에서 처리. */
 function placeholderSVG(t, size) {
   const s = size || 300;
   const c = t.colorHex || "#ff8fb7";
@@ -63,9 +63,10 @@ function placeholderSVG(t, size) {
 </svg>`;
 }
 
-/* 그림 주소. 목록은 157장을 한꺼번에 불러오므로 작은 WebP 썸네일을, 상세·퀴즈처럼
-   크게 보여 주는 곳은 원본 PNG 를 쓴다 (size 는 호출부가 넘기는 표시 크기 —
-   카드 260, 상세 320, 퀴즈 380).
+/* 그림 주소. 목록은 176장을 한꺼번에 불러오므로 작은 썸네일(480px)을, 상세·퀴즈처럼
+   크게 보여 주는 곳은 큰 그림(1024px)을 쓴다 (size 는 호출부가 넘기는 표시 크기 —
+   카드 260, 상세 320, 퀴즈 380). 요즘 휴대폰은 화면이 3배로 촘촘해 표시 크기의 3배가
+   있어야 또렷하다. 둘 다 WebP 다.
    ?v=<이미지 해시> — 그림을 고쳐 배포했을 때 브라우저가 캐시된 옛 그림을 계속 보여
    주는 것을 막는다. 그림이 그대로면 해시도 그대로라 캐시가 유지된다.
    퀴즈가 다음 문제의 그림을 미리 받아 둘 때도 이 주소를 써야 캐시가 맞는다. */
@@ -75,17 +76,25 @@ function imageSrc(t, size, prefix) {
   const v = t.imgv ? "?v=" + t.imgv : "";
   return (useThumb
     ? dir + "images/thumb/" + t.id + ".webp"
-    : dir + "images/" + t.id + ".png") + v;
+    : dir + "images/" + t.id + ".webp") + v;
 }
 
-/* 이미지 마크업: images/<id>.png 를 시도하고, 실패 시 플레이스홀더 SVG 로 대체.
+/* 이미지 마크업: images/<id>.webp 를 시도하고, 실패 시 플레이스홀더 SVG 로 대체.
  * eager 를 주면 곧바로 받는다. 목록처럼 여럿이 깔리는 곳은 lazy 로 두어 보이는 것부터
  * 받지만, 퀴즈의 큰 그림 한 장은 곧바로 받아야 한다 — lazy 로 두면 사파리가 스크롤
  * 같은 계기가 있을 때까지 미루기도 해서, 카운트다운이 그림을 기다리는 동안 몇 초씩
- * 비었다. */
+ * 비었다.
+ *
+ * 목록 카드(size 260)는 폭 380px 이하인 폰에서 한 줄에 하나씩 304px 로 크게 놓인다
+ * (styles.css). 그 폰에서만 썸네일(480px) 대신 큰 그림을 받게 한다. 나머지 화면은 카드가
+ * 작아 썸네일로 넉넉하다 — sizes 의 160px 은 화면이 3배로 촘촘해도 썸네일을 고르게 하는
+ * 값이다. */
 function imageMarkup(t, size, prefix, eager) {
   const src = imageSrc(t, size, prefix);
-  return `<img src="${src}" alt="${t.nameKo}" loading="${eager ? "eager" : "lazy"}"${eager ? ' fetchpriority="high"' : ""}
+  const wide = size > 200 && size <= 300
+    ? ` srcset="${src} 480w, ${imageSrc(t, 1024, prefix)} 1024w" sizes="(max-width: 380px) 304px, 160px"`
+    : "";
+  return `<img src="${src}"${wide} alt="${t.nameKo}" loading="${eager ? "eager" : "lazy"}"${eager ? ' fetchpriority="high"' : ""}
     onerror="this.outerHTML=this.getAttribute('data-fallback')"
     data-fallback="${placeholderSVG(t, size).replace(/"/g, "&quot;").replace(/'/g, "&#39;")}">`;
 }
@@ -115,7 +124,7 @@ function pingHref(id) {
 
 /* ===== 무작위 티니핑 보기 =====
    상단 바의 🔮 버튼. 모든 페이지가 util.js 를 쓰므로 여기 한 곳에 둔다.
-   개별 페이지는 데이터 전체(199KB)를 싣지 않으므로 id 목록만 담은
+   개별 페이지는 데이터 전체(149KB)를 싣지 않으므로 id 목록만 담은
    data/ping-ids.js 를 쓴다. 목록·퀴즈는 전체 데이터가 있어 거기서 뽑는다. */
 function gotoRandomTeenieping() {
   const ids = window.PING_IDS || getAll().map((t) => t.id);
@@ -158,6 +167,34 @@ function showToast(msg, anchor) {
   requestAnimationFrame(() => box.classList.add("show"));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => box.classList.remove("show"), 2000);
+}
+
+/* ===== 좋아요 기록 =====
+   이 기기에서 누른 것만 localStorage 에 남긴다. 서버에 묻지 않으므로 기기마다 다르다. */
+function rememberLike(id) {
+  try { localStorage.setItem("ping-liked-" + id, "1"); } catch { /* 막혀 있어도 이번 한 번은 센다 */ }
+}
+
+function likedIds() {
+  try {
+    const ids = Object.keys(localStorage).map((key) => (key.match(/^ping-liked-(.+)$/) || [])[1]);
+    return new Set(ids.filter(Boolean));
+  } catch {
+    return new Set();             // 사파리 비공개 모드 등에서 막히면 빈 채로 둔다
+  }
+}
+
+/* 떠나 있는 동안 좋아요가 바뀌었으면 돌아왔을 때 redraw 를 부른다. 좋아요를 그리는 화면은 모두 이것을 쓴다.
+   뒤로 가면 브라우저가 떠날 때의 화면을 그대로 되살리고(bfcache) 다른 탭의 화면도 그대로 남아 있다.
+   visibilitychange 는 두 경우에 다 온다 — pageshow 는 뒤로 갔을 때만, storage 는 다른 탭에서 바꿨을 때만 온다. */
+function onLikesChanged(redraw) {
+  let count = likedIds().size;
+  document.addEventListener("visibilitychange", () => {
+    const countNow = likedIds().size;
+    if (document.visibilityState !== "visible" || countNow === count) return;
+    count = countNow;
+    redraw();
+  });
 }
 
 /* ===== 통계 요청 시간 제한 =====
@@ -206,10 +243,10 @@ function speakBtnHTML(name, cls, said) {
     ` aria-label="${n} 이름 듣기" title="이름 듣기">${SPEAK_ICON}</button>`;
 }
 
-/* 글 덩어리(마법 설명·에피소드 줄거리)를 읽어 주는 버튼. 칸 제목 옆에 들어간다.
-   낱말 풀이는 풀이마다 이름 옆에 들어가 그 항목만 읽는다(아래 클릭 처리기).
+/* 글 덩어리를 읽어 주는 버튼. 소개·마법은 칸 제목 옆에 들어가고, 에피소드와 낱말 풀이는
+   회차마다·풀이마다 이름 옆에 들어가 그 항목만 읽는다(아래 클릭 처리기).
    글을 data-speak 에 옮겨 적지 않는다 — 설명은 수백 자라 그대로 베끼면 페이지가
-   그만큼 무거워진다(157장을 미리 만들어 두므로 더 그렇다). 값 없는 data-speak 로
+   그만큼 무거워진다(176장을 미리 만들어 두므로 더 그렇다). 값 없는 data-speak 로
    표시만 해 두고, 누를 때 감싸고 있는 칸의 글을 읽는다. */
 function speakBlockBtnHTML(label) {
   const l = String(label || "읽어 주기")
@@ -322,7 +359,7 @@ function speakText(text, btn) {
 
 /* iOS 사파리는 첫 발화를 누른 흐름 안에서 해야 그 뒤의 발화를 허용한다 — WebKit 이 iOS 에서만
    거는 제한으로, 흐름 안에서 한 번 speak() 하면 그 페이지에서는 풀린다. 선택지 이어 읽기와
-   이름 맞추기의 정답 읽기는 첫 발화가 흐름 밖(텀 뒤·3초 뒤)이라, 누른 그 순간 소리 없는
+   이름 맞히기의 정답 읽기는 첫 발화가 흐름 밖(텀 뒤·3초 뒤)이라, 누른 그 순간 소리 없는
    발화를 흘려 엔진을 깨워 둔다. 맥에는 이 제한이 없어 맥에서 재 본 것만 믿고 이 깨우기를
    뺐다가 아이폰에서 정답 읽기가 조용해졌다 — speak 는 불렸는데 start 가 오지 않았다. */
 function primeSpeech() {
@@ -335,7 +372,7 @@ function primeSpeech() {
   } catch { /* 못 깨워도 버튼 누르기는 그대로 된다 */ }
 }
 
-/* 이름 여럿을 텀을 두고 차례로 읽는다 (이름 맞추기의 선택지 셋, 인기 차트의 순위 목록).
+/* 이름 여럿을 텀을 두고 차례로 읽는다 (이름 맞히기의 선택지 셋, 인기 차트의 순위 목록).
    items 는 { text, btn } 목록 — btn 을 주면 읽는 동안 그 버튼이 펄스로 뛴다.
    나타나고 gap 만큼 쉰 뒤 첫 이름을 읽고, 하나가 끝날 때마다 다시 gap 만큼 쉰다.
    쉬는 참이 있어야 아이가 방금 들은 이름을 그림과 맞춰 볼 틈이 생긴다.
@@ -375,7 +412,7 @@ function speakSeries(items, btn, gap = 500) {
    크롬은 페이지가 바뀌어도 읽던 소리를 이어 간다(합성기가 페이지 밖에서 돈다).
    목록에서 이름을 듣다가 그 카드를 누르면 상세 페이지 위에서 목록의 목소리가 마저
    나오고, 뒤로 가기로 되살아난(bfcache) 페이지는 '읽는 중' 표시(.speaking)를 그대로
-   안고 돌아온다. 한 페이지 안에서 화면이 바뀔 때 — 이름 맞추기의 다음 문제·난도 화면,
+   안고 돌아온다. 한 페이지 안에서 화면이 바뀔 때 — 이름 맞히기의 다음 문제·난도 화면,
    인기 차트의 기간 넘기기, 목록 다시 그리기 — 는 그 페이지가 직접 stopSpeaking 을 부른다. */
 /* tools/build-pages.mjs 가 이 파일을 addEventListener 없는 가짜 window 로 싣는다
    (imageMarkup·speakBtnHTML 만 쓰려고). 거기서 넘어지지 않게 있는지 보고 건다. */
@@ -391,10 +428,9 @@ document.addEventListener("click", (e) => {
   // 이미 지나간 뒤다. 안쪽에 든 버튼이 바깥을 누른 것처럼 보이는 일은
   // 감싼 쪽에서 막는다 (js/quiz.js 의 [data-speak] 확인).
   /* 값이 없는 data-speak 는 "나를 감싼 칸을 읽어라"는 뜻이다.
-     칸(.info-block) 안의 문단을 모두 이어 읽는다 — 에피소드가 여러 회차로 나뉘어도
-     버튼 하나로 처음부터 끝까지 들려준다. 제목(h3)은 빼고 문단만 읽는다.
-     항목(li) 안의 버튼은 그 항목만 읽는다 — 낱말 풀이는 칸 제목 대신 풀이마다 이름 옆에
-     버튼이 있다(tools/build-pages.mjs 의 notesHTML).
+     칸 제목(h3) 옆의 버튼은 그 칸(.info-block)의 문단을 읽는다 — 제목은 빼고.
+     항목(li) 안의 버튼은 그 항목만 읽는다 — 에피소드와 낱말 풀이는 칸 제목 대신 회차마다·
+     풀이마다 이름 옆에 버튼이 있다(tools/build-pages.mjs 의 episodesHTML · notesHTML).
      칸을 못 찾으면 예전처럼 감싼 요소의 글을 읽는다.
      줄거리의 낱말 풀이 번호(<sup class="note-ref">)는 빼고 읽는다 — 그대로 두면
      「로미1가」처럼 숫자가 이름에 붙어 읽힌다. */
@@ -415,7 +451,7 @@ document.addEventListener("click", (e) => {
    눌러도 아무 일이 없는 버튼이 남는 편보다 안 보이는 편이 낫다 — 좋아요와 같은 판단. */
 /* 페이지를 열 때 합성기를 미리 깨우지 않는다. 한때 크롬의 첫 getVoices() 가 비어 있다고
    여기서 한 번 불러 목록을 채워 두었는데, 맥 사파리는 음성 합성기가 이미 깨어 있는 상태에서
-   만든 첫 AudioContext 에 큰 출력 버퍼를 준다 — 이름 맞추기의 비프가 화면보다 160ms 늦게
+   만든 첫 AudioContext 에 큰 출력 버퍼를 준다 — 이름 맞히기의 비프가 화면보다 160ms 늦게
    났고(합성기 전에 만든 컨텍스트는 5ms), 이 한 줄을 빼자 사라졌다. 크롬은 lang 만으로도
    맞는 목소리를 고르고, 첫 발화가 목록을 채운다. */
 if (typeof document !== "undefined" && document.documentElement && !window.speechSynthesis) {

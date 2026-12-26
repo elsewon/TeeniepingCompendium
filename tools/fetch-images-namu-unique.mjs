@@ -13,6 +13,7 @@
  *           확신할 수 없으므로 건너뛴다(잘못된 이미지를 넣지 않기 위해).
  *
  * 실행: node tools/fetch-images-namu-unique.mjs
+ * 받은 PNG 는 python3 tools/make-thumbs.py 로 마무리한다(큰 그림·썸네일 WebP 로 바뀐다).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -86,7 +87,7 @@ async function main() {
     need = list.filter((t) => names.has(t.nameKo));
     console.log(`지정된 ${need.length}마리 대상 (기존 이미지 덮어씀)\n`);
   } else {
-    need = list.filter((t) => !fs.existsSync(path.join(IMG_DIR, t.id + ".png")));
+    need = list.filter((t) => !fs.existsSync(path.join(IMG_DIR, t.id + ".webp")));
     console.log(`이미지 없는 티니핑 ${need.length}마리\n`);
   }
   if (!need.length) return;

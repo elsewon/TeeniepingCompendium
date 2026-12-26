@@ -3,6 +3,9 @@
  *
  * data/teeniepings.js 의 각 티니핑에 대해 Fandom 위키(한국어→영어)에서
  * 대표 이미지를 찾아 images/<id>.png 로 저장합니다.
+ * 받은 PNG 는 python3 tools/make-thumbs.py 로 마무리한다(큰 그림·썸네일 WebP 로 바뀐다).
+ *
+ * ⚠️ 2026년 12월에 돌려 보니 Fandom 이 그림 내려받기를 막아(HTTP 403) 지금은 되지 않는다.
  *
  * 탐색 전략 (앞에서부터 시도, 성공하면 중단):
  *   1) 페이지 대표 이미지 (prop=pageimages) — 한글명 → 영문명
@@ -10,7 +13,7 @@
  *   3) 위키 검색(list=search)으로 실제 문서명을 찾은 뒤 1) 재시도
  *   4) 문서에 포함된 이미지 목록(prop=images)에서 첫 유효 이미지 선택
  *
- * 실행:  node tools/fetch-images.mjs           (이미 있는 파일은 건너뜀)
+ * 실행:  node tools/fetch-images.mjs           (이미 있는 그림은 건너뜀)
  *        node tools/fetch-images.mjs --force    (덮어쓰기)
  *
  * ⚠️ 캐릭터 이미지 저작권은 SAMG엔터테인먼트에 있습니다. 개인용/로컬 용도로만 사용하세요.
@@ -155,7 +158,7 @@ async function main() {
   const missing = [];
   for (const t of list) {
     const dest = path.join(IMG_DIR, t.id + ".png");
-    if (!FORCE && fs.existsSync(dest)) { skip++; continue; }
+    if (!FORCE && fs.existsSync(path.join(IMG_DIR, t.id + ".webp"))) { skip++; continue; }
 
     const found = await findImageUrl(t);
     if (!found) {
@@ -177,7 +180,7 @@ async function main() {
   console.log(`\n완료: 성공 ${ok} · 건너뜀 ${skip} · 실패/누락 ${miss}`);
   if (missing.length) {
     console.log("누락:", missing.join(", "));
-    console.log("→ images/<id>.png 로 직접 넣으면 자동 반영됩니다.");
+    console.log("→ images/<id>.png 로 직접 넣고 python3 tools/make-thumbs.py 를 돌리면 반영됩니다.");
   }
 }
 

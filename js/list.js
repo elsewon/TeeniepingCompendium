@@ -86,7 +86,7 @@ document.addEventListener("click", (e) => {
  * 스쳤을 뿐이었다.
  *
  * 한 글자로 찾을 때는 짧은 밭(이름·감정)만 본다. 긴 글까지 넣으면 "핑" 하나로
- * 157마리가 그대로 남아 걸러 주는 것이 없다. 두 글자부터 소개와 마법도 뒤져
+ * 모두 그대로 남아 걸러 주는 것이 없다. 두 글자부터 소개와 마법도 뒤져
  * "눈물", "타르트" 처럼 이야기 속 낱말로 찾을 수 있다. */
 const SEARCH = [
   { key: "nameKo", short: true },
@@ -95,16 +95,19 @@ const SEARCH = [
   { key: "magic" },
 ];
 
-/* 소문자로 바꾼 값을 밭마다 캐시해 둔다 — 글자를 칠 때마다 157마리 × 4밭을
-   다시 소문자로 바꾸면 그만큼을 매번 훑게 된다. */
+/* 띄어쓰기와 & 는 빼고 견준다 — 「다이아하츄핑」·「커핑머핑」 으로 쳐도 찾게 */
+const plainText = (text) => String(text || "").toLowerCase().replace(/[\s&]/g, "");
+
+/* 견줄 글을 밭마다 캐시해 둔다 — 글자를 칠 때마다 모든 티니핑의 네 밭을 다시 다듬지 않게 */
 function field(t, key) {
-  const c = "_lc_" + key;
-  if (t[c] === undefined) t[c] = String(t[key] || "").toLowerCase();
-  return t[c];
+  const cached = "_plain_" + key;
+  if (t[cached] === undefined) t[cached] = plainText(t[key]);
+  return t[cached];
 }
 
 /* 몇 번째 밭에서 걸렸나. 어디에도 안 걸리면 -1 */
-function hitRank(t, q) {
+function hitRank(t, query) {
+  const q = plainText(query);
   const deep = q.length >= 2;
   for (let i = 0; i < SEARCH.length; i++) {
     if (!deep && !SEARCH[i].short) continue;
@@ -113,30 +116,18 @@ function hitRank(t, q) {
   return -1;
 }
 
-const LIKE_PREFIX = "ping-liked-";
-
-/* 이 기기에서 좋아요를 누른 id 들. 개별 페이지가 localStorage 에 남긴다
-   (js/page.js 의 'ping-liked-<id>'). 서버에 묻지 않으므로 기기마다 다르다. */
-function likedIds() {
-  const out = new Set();
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(LIKE_PREFIX) && localStorage.getItem(k) === "1") {
-        out.add(k.slice(LIKE_PREFIX.length));
-      }
-    }
-  } catch { /* 사파리 비공개 모드 등에서 막히면 빈 채로 둔다 */ }
-  return out;
-}
 let liked = likedIds();
+onLikesChanged(() => { if (state.liked) render(); });
 
-function matches(t) {
+function passesChips(t) {
   if (state.season && t.season !== state.season) return false;
   if (state.grade && t.grade !== state.grade) return false;
   if (state.liked && !liked.has(t.id)) return false;
-  if (state.q && hitRank(t, state.q.toLowerCase()) < 0) return false;
   return true;
+}
+
+function matches(t) {
+  return passesChips(t) && (!state.q || hitRank(t, state.q) >= 0);
 }
 
 function cardHTML(t) {
@@ -169,18 +160,27 @@ function render() {
   /* 걸린 밭이 앞선 것을 앞에 놓는다. sort 는 같은 값끼리 차례를 흩뜨리지 않으므로
      각 무리 안의 순서는 데이터 그대로다. */
   if (state.q) {
-    const q = state.q.toLowerCase();
-    const r = new Map(list.map((t) => [t, hitRank(t, q)]));
+    const r = new Map(list.map((t) => [t, hitRank(t, state.q)]));
     list.sort((a, b) => r.get(a) - r.get(b));
   }
 
-  const grid = document.getElementById("grid");
-  grid.innerHTML = list.length
-    ? list.map(cardHTML).join("")
+  const cards = list.length ? list : similarOnes().filter(passesChips);
+  document.getElementById("grid").innerHTML = cards.length
+    ? cards.map(cardHTML).join("")
     : `<div class="empty" style="grid-column:1/-1">${
         state.liked && !liked.size
           ? "아직 좋아요를 누른 티니핑이 없어요 ❤️"
           : "조건에 맞는 티니핑이 없어요 🥲"}</div>`;
+}
+
+let heard = { query: "", texts: [] };     // 방금 들어 검색창에 넣은 글과, 인식기가 준 후보들
+
+/* 찾는 말이 어디에도 없을 때 대신 보여 줄, 이름이 비슷한 티니핑. 글을 못 읽어도 그림으로 고를 수 있다. */
+function similarOnes() {
+  const isWritten = getAll().some((t) => hitRank(t, state.q) >= 0);
+  if (!state.q || isWritten) return [];
+  const names = heard.query === state.q ? similarToHeard(heard.texts) : similarToTyped(state.q);
+  return names.map((name) => getAll().find(({ nameKo }) => nameKo === name));
 }
 
 const searchEl = document.getElementById("search");
@@ -209,93 +209,106 @@ clearEl.addEventListener("click", () => {
  * 브라우저의 음성 인식(Web Speech)을 쓴다 — https 와 마이크 허락이 필요하다.
  *
  * 말하는 도중의 중간 결과(interim)도 검색창에 바로 넣는다. 다 말할 때까지 아무
- * 반응이 없으면 아이는 안 되는 줄 알고 또 누른다. 목록도 그때그때 걸러진다.
+ * 반응이 없으면 아이는 안 되는 줄 알고 또 누른다. 목록도 그때그때 걸러진다. 다만
+ * 아직 아무것도 안 걸리면 그대로 둔다 — 말을 마치기도 전에 「없어요」 가 번쩍이지 않게.
  *
  * 음성 인식이 없는 브라우저(파이어폭스 등)에서는 버튼을 아예 감춘다 —
  * 눌러도 아무 일이 없는 버튼이 남는 편보다 낫다 (읽어 주기 버튼과 같은 판단). */
 const micEl = document.getElementById("micSearch");
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-if (!Recognition) {
+if (!recognitionClass()) {
   micEl.hidden = true;
 } else {
-  let rec = null;
+  let recognition = null;
+  let unfinished = null;       // 말하는 도중에 들은 후보들
+  let isStopping = false;      // 단추로 껐고, 마지막 결과를 기다린다
 
-  const stopListening = () => {
-    micEl.classList.remove("listening");
-    rec = null;
+  const searchHeard = (texts, isFinal) => {
+    unfinished = isFinal ? null : texts;
+    const query = fixHeard(texts, isFinal);
+    searchEl.value = query;
+    state.q = query;
+    heard = { query, texts };
+    syncClearBtn();
+    if (isFinal) uncoverSaid(query);
+    if (isFinal || getAll().some(matches)) render();
   };
 
-  const setQuery = (text) => {
-    searchEl.value = text;
-    state.q = text.trim();
-    syncClearBtn();
-    render();
+  /* 말한 티니핑이나 비슷한 이름들이 칩에 가리면 칩을 끈다 — 말한 것이 나와야 한다 */
+  const uncoverSaid = (query) => {
+    const named = getAll().find(({ nameKo }) => nameKo === query);
+    const said = named ? [named] : similarOnes();
+    if (said.every(passesChips)) return;
+    Object.assign(state, { season: null, grade: null, liked: false });
+    syncChips();
+  };
+
+  const stopListening = () => {
+    if (!recognition) return;
+    abortRecognition(recognition);
+    recognition = null;
+    unfinished = null;
+    isStopping = false;
+    micEl.classList.remove("listening");
+  };
+
+  /* 듣기가 끝났다. 말하는 도중이었으면 들은 데까지로 찾는다. */
+  const finishListening = () => {
+    const texts = unfinished;
+    stopListening();
+    if (texts) searchHeard(texts, true);
+  };
+
+  const listen = ({ isReturning }) => {
+    recognition = createRecognition({ continuous: false });
+    recognition.onresult = ({ results }) => {
+      /* 앞선 결과는 이미 굳은 것이라 첫 후보만 쓰고, 마지막 결과에서만 후보를 함께 견준다 */
+      const last = results[results.length - 1];
+      const before = Array.from(results).slice(0, -1).map((result) => result[0].transcript).join("");
+      const texts = Array.from(last, ({ transcript }) => cleanHeard(before + transcript)).filter(Boolean);
+      if (texts.length) searchHeard(texts, last.isFinal);
+    };
+    recognition.onend = finishListening;
+    recognition.onerror = ({ error }) => {      // 사파리는 켜지 못했을 때 오류만 주고 끝을 주지 않는다
+      finishListening();
+      if (isMicrophoneBlocked(error) && !isReturning) showToast(MICROPHONE_BLOCKED_MESSAGE, micEl);
+    };
+    micEl.classList.add("listening");
+    try {
+      recognition.start();
+    } catch {
+      stopListening();
+    }
   };
 
   micEl.addEventListener("click", () => {
-    if (rec) { rec.stop(); return; }        // 듣는 중에 또 누르면 그만 듣는다
-
-    rec = new Recognition();
-    rec.lang = "ko-KR";
-    rec.interimResults = true;
-    rec.continuous = false;
-    /* 인식기가 내놓는 후보를 셋까지 받는다. 티니핑 이름은 사전에 없는 말이라
-       첫 후보가 자주 어긋나는데, 뒤 후보가 이름으로 곧장 풀리는 일이 잦다.
-       후보를 안 주는 브라우저에서는 하나만 오므로 예전과 똑같이 움직인다. */
-    rec.maxAlternatives = 3;
-
-    rec.onresult = (e) => {
-      /* 중간 결과까지 이어 붙인다 — 말하는 대로 검색창이 따라 찬다.
-         앞선 결과는 이미 굳은 것이라 첫 후보만 쓰고, 마지막 결과에서만 후보를
-         견준다. 이름으로 딱 떨어지는 후보가 있으면 그것을 쓰고, 없으면 첫 후보를
-         고쳐서 쓴다. 고치는 규칙은 js/hear.js 에 있다 (이름 맞추기와 같이 쓴다). */
-      let head = "";
-      for (let i = 0; i < e.results.length - 1; i++) head += e.results[i][0].transcript;
-      const last = e.results[e.results.length - 1];
-      const clean = (s) => fixHeard(cleanHeard(s));
-
-      let first = null;
-      for (let i = 0; i < last.length; i++) {
-        const guess = clean(head + last[i].transcript);
-        if (first === null) first = guess;
-        if (NAMES.has(guess)) { first = guess; break; }
-      }
-      setQuery(first || "");
-    };
-    rec.onerror = (e) => {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-        showToast("마이크를 쓸 수 없어요 🥲", micEl);
-      } else if (e.error === "no-speech") {
-        showToast("잘 못 들었어요. 다시 말해 볼까요? 🥲", micEl);
-      }
-      stopListening();
-    };
-    rec.onend = stopListening;
-
-    micEl.classList.add("listening");
-    try {
-      rec.start();
-    } catch {
-      stopListening();          // 이미 듣고 있으면 start 가 던진다
+    if (recognition) {                    // 듣는 중에 또 누르면 그만 듣는다
+      isStopping = true;
+      recognition.stop();
+      return;
     }
+    stopSpeaking();                       // 읽던 이름이 마이크에 들어가지 않게
+    listen({ isReturning: false });
   });
 
-  // 자판으로 치기 시작하면 듣기를 멈춘다 (둘이 같은 칸을 두고 다투지 않게)
-  searchEl.addEventListener("input", () => { if (rec) rec.stop(); });
+  /* 자판·×·이름 듣기를 쓰면 그 자리에서 끊는다. 늦게 온 결과가 친 글자를 덮거나 지운 말을 되살리지 않고,
+     읽는 소리가 마이크에 들어가지 않는다. 누른 단추의 일보다 먼저 끊으려고 capture 로 받는다. */
+  searchEl.addEventListener("input", stopListening);
+  document.addEventListener("click", ({ target }) => {
+    if (target.closest("[data-speak], #clearSearch")) stopListening();
+  }, { capture: true });
 
-  /* 화면을 떠나면(카드를 눌러 상세로 가기·뒤로 가기) 듣기를 그 자리에서 접는다.
-     stop() 은 듣던 것을 마저 풀어 내놓고서야 onend 를 부르는데, 그 사이 페이지가
-     얼어 붙으면(bfcache) '듣는 중' 표시를 안은 채 되살아난다. abort() 로 곧바로 끊고
-     표시도 여기서 지운다. 처리기는 먼저 떼어 낸다 — 되살아난 뒤 새로 듣기 시작했을 때
-     옛 인식기의 onend 가 뒤늦게 와서 새것을 끄면 안 된다.
-     읽어 주기 쪽은 js/util.js 가 같은 때에 멈춘다. */
-  window.addEventListener("pagehide", () => {
-    if (!rec) return;
-    const r = rec;
-    r.onresult = r.onerror = r.onend = null;
-    stopListening();
-    try { r.abort(); } catch { /* 이미 끝난 인식기면 던질 수 있다 */ }
+  /* 카드를 눌러 개별 페이지로 가면 끊는다. 다른 탭이나 앱으로 가면 끄고, 듣던 중이었으면 돌아왔을 때 다시 켠다.
+     pagehide 가 visibilitychange 보다 먼저 와서, 개별 페이지에 다녀온 것은 듣던 중으로 치지 않는다. */
+  let wasListening = false;
+  window.addEventListener("pagehide", stopListening);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      wasListening = !!recognition && !isStopping;
+      finishListening();
+    } else if (wasListening) {
+      listen({ isReturning: true });
+    }
   });
 }
 

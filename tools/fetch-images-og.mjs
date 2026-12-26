@@ -12,6 +12,7 @@
  * 실행:  node tools/fetch-images-og.mjs           (이미지 없는 것만)
  *        node tools/fetch-images-og.mjs --force    (전부 다시 받아 교체)
  *        node tools/fetch-images-og.mjs --only <이름파일>
+ * 받은 PNG 는 python3 tools/make-thumbs.py 로 마무리한다(큰 그림·썸네일 WebP 로 바뀐다).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -75,7 +76,7 @@ async function main() {
   } else if (force) {
     targets = list;
   } else {
-    targets = list.filter((t) => !fs.existsSync(path.join(IMG_DIR, t.id + ".png")));
+    targets = list.filter((t) => !fs.existsSync(path.join(IMG_DIR, t.id + ".webp")));
   }
 
   console.log(`대상 ${targets.length}마리 (${force ? "전부 교체" : "필요한 것만"})\n`);

@@ -3,7 +3,7 @@
  *
  * '문서 고유 이미지' 방식에서 후보가 2개 이상이면 자동 판별을 보류한다.
  * 이 스크립트는 그 후보들을 /tmp/cands/ 에 저장하고 목록을 출력한다.
- * 사람이 보고 맞는 것을 골라 images/<id>.png 로 복사하면 된다.
+ * 사람이 보고 맞는 것을 골라 python3 tools/apply-candidate.py <id> <파일> 로 반영한다.
  *
  * 실행: node tools/dump-candidates.mjs <이름파일>
  */
